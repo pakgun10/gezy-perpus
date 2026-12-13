@@ -66,7 +66,7 @@ sudo systemctl enable --now gezyperpus
 curl -s http://127.0.0.1:3026/health
 ```
 
-Harus menjawab `{"status":"ok","db":"ok","version":"0.1.0"}`.
+Harus menjawab `{"status":"ok","db":"ok","version":"0.2.0"}`.
 
 ## 5. Nginx
 
@@ -104,10 +104,47 @@ Di Panel Admin GezyLogin daftarkan klien `perpus` sebagai
 - redirect URI: `https://perpus.pakgun.web.id/auth/callback`
 - sso_start_url: `https://perpus.pakgun.web.id/auth/sso/start`
 
-Confidential + secret menyusul di 0.2.0, sesudah aplikasi
-ter-deploy dan siap membaca `GEZYLOGIN_CLIENT_SECRET`. Jangan
-membalik urutan: klien confidential tanpa secret di .env membuat
-login SSO gagal.
+## 7. Update ke 0.2.0 + jadikan klien confidential
+
+Urutan wajib, **jangan dibalik**: klien confidential wajib
+mengirim secret saat tukar code SSO, jadi menjadikannya
+confidential sebelum aplikasi mengirim secret akan memutus
+login SSO.
+
+1. Deploy 0.2.0 dulu (aplikasi sudah siap membaca
+   `GEZYLOGIN_CLIENT_SECRET` dan mengirimnya pada callback SSO):
+
+   ```bash
+   cd /srv/gezyperpus
+   git pull
+   bun install --frozen-lockfile
+   bun run migrate
+   sudo systemctl restart gezyperpus
+   curl -s https://perpus.pakgun.web.id/health
+   ```
+
+   `/health` harus menjawab versi `0.2.0`. Pada tahap ini menu
+   Pengaturan → Sinkronisasi masih melaporkan "belum
+   dikonfigurasi" — itu normal, SSO tetap jalan.
+
+2. Di Panel Admin GezyLogin → Daftar Klien → `perpus`, klik
+   **Jadikan confidential** dan buat secret. Secret hanya tampil
+   sekali; salin saat itu juga.
+
+3. Isi secret itu ke `/srv/gezyperpus/.env` sebagai
+   `GEZYLOGIN_CLIENT_SECRET=...` (jangan commit .env), lalu
+   restart:
+
+   ```bash
+   sudo systemctl restart gezyperpus
+   ```
+
+4. Masuk sebagai admin, buka Pengaturan → Sinkronisasi
+   Directory: status harus "Terkonfigurasi". Jalankan
+   **Simulasi** dulu, periksa laporan + Baris Gagal, baru
+   **Terapkan**. Sesudahnya Beranda/Anggota menampilkan data
+   asli, nama sekolah/footer mengikuti pusat, dan pengalih
+   aplikasi header menampilkan daftar aplikasi Directory.
 
 ## Update berikutnya
 

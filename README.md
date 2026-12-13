@@ -8,26 +8,51 @@ SSO dan data master dari GezyLogin (issuer
 Peran: `admin`, `petugas`, `guru`, `murid`.
 
 Rencana lengkap: `docs/RENCANA.md` (disetujui owner 2026-12-13).
+Deploy: `docs/DEPLOY.md`.
 
-## Status 0.1.0 — fondasi
+## Status 0.2.0 — lapisan platform
 
-- Konfigurasi env fail-fast + konfigurasi GezyLogin (klien
-  confidential opsional lewat `GEZYLOGIN_CLIENT_SECRET`).
-- Migrasi `001_init.sql`: users (dengan `role_override` untuk
-  peran lokal petugas), sessions, login_states, app_settings,
-  sync_runs.
-- SSO OIDC authorization code + PKCE S256: `/auth/sso/start`,
-  `/auth/login` (alias), `/auth/callback`, `/auth/logout`,
-  `/auth/me`. Sesi server-side, token terenkripsi AES-256-GCM.
-- `GET /health`, shell UI (sidebar, pengalih aplikasi placeholder
-  Portal, navigasi bawah HP, footer baku dua baris, tema
-  terang/gelap) dengan menu placeholder berlabel.
-- Tes unit tanpa MariaDB: `bun test` (18 tes), `bun run
-  typecheck`, `bun run lint`.
+0.1.0 (fondasi: SSO PKCE, sesi terenkripsi, shell UI) sudah live
+di https://perpus.pakgun.web.id dan login SSO terbukti jalan.
+0.2.0 menambahkan lapisan platform warisan GezyKBM:
 
-Belum terverifikasi live: login SSO menunggu klien `perpus`
-terdaftar di GezyLogin dan routing vhost `perpus.pakgun.web.id`
-ke aplikasi ini. Sinkronisasi Directory menyusul di 0.2.0.
+- Migrasi `002_directory_sync.sql`: academic_years, terms, classes
+  (central_id, grade_level, wali kelas), enrollments (unik
+  murid+term), `users.central_role`.
+- Klien Directory (`src/directory/client.ts`): token
+  client_credentials scope `directory:read` dari
+  `GEZYLOGIN_CLIENT_SECRET` (env saja); secret kosong = belum
+  dikonfigurasi, SSO tetap jalan. Secret/token tidak pernah ke
+  browser/log.
+- Sinkronisasi data master (`src/directory/sync.ts`): satu arah
+  pusat → lokal, cakupan ramping perpustakaan (periode aktif,
+  kelas + wali, guru, murid, enrolmen aktif, phone; tanpa mapel
+  dan penugasan mengajar). Simulasi dry-run, Terapkan di latar
+  belakang, laporan dibuat/diperbarui/dilewati/gagal + Baris
+  Gagal, riwayat `sync_runs`, run basi >15 menit ditandai gagal.
+  Yang hilang dari pusat dinonaktifkan (sesi dicabut), tidak
+  dihapus; admin lokal murni tidak disentuh; override petugas
+  tidak ditimpa.
+- Nama sekolah + footer pusat: cache persisten `app_settings`,
+  `GET /api/v1/school`, segarkan saat sinkronisasi, berkala
+  6 jam, sesudah login, dan dari pengalih aplikasi; tidak pernah
+  kosong.
+- Pengalih aplikasi header: `GET /api/v1/apps`, aplikasi sekarang
+  ditandai "Sekarang", gagal → tautan Portal saja, cache 60 detik
+  per pengguna.
+- UI data asli: Beranda ringkasan anggota/kelas/status
+  sinkronisasi, Anggota (cari/filter/paginasi, admin menetapkan/
+  melepas petugas), Pengaturan admin panel Sinkronisasi.
+  Katalog/Sirkulasi/Laporan placeholder berlabel (0.3–0.5).
+- Otorisasi: semua `/api/v1/*` butuh sesi; sinkronisasi + ubah
+  peran khusus admin; anggota dibaca admin/petugas/guru.
+- Tes unit tanpa MariaDB/jaringan pusat: `bun test` (43 tes),
+  `bun run typecheck`, `bun run lint`.
+
+Belum terverifikasi live: sinkronisasi Directory, nama sekolah
+pusat, dan pengalih aplikasi menunggu klien `perpus` dijadikan
+confidential + secret diisi (urutan di `docs/DEPLOY.md` — deploy
+0.2.0 dulu, jangan dibalik) dan migrasi 002 dijalankan di VPS.
 
 ## Menjalankan
 

@@ -4,7 +4,9 @@ import { GezyLoginClient } from './auth/gezylogin.js'
 import { SessionService } from './auth/sessions.js'
 import { loadConfig, loadGezyLoginConfig } from './config.js'
 import { createPool } from './db/pool.js'
+import { createApiApp } from './http/api-routes.js'
 import { createAuthApp } from './http/auth-routes.js'
+import { SCHOOL_NAME_TTL_MS, SchoolNameService } from './school/school-name.js'
 import { startServer } from './server.js'
 
 const config = loadConfig()
@@ -14,7 +16,24 @@ const client = new GezyLoginClient(gezyloginConfig)
 const sessions = new SessionService(pool, client, gezyloginConfig.sessionKey, {
 	cookieSecure: gezyloginConfig.cookieSecure,
 })
-const authApp = createAuthApp(pool, gezyloginConfig, client, sessions)
+const schoolName = new SchoolNameService(pool, gezyloginConfig)
+// Nama sekolah pusat: segarkan saat awal server + berkala TTL 6 jam
+// (selain saat sinkronisasi, sesudah login, dan dari pengalih
+// aplikasi). Pusat gagal -> cache/bawaan, tidak pernah kosong.
+void schoolName.refresh()
+const schoolTimer = setInterval(() => {
+	void schoolName.refresh()
+}, SCHOOL_NAME_TTL_MS)
+schoolTimer.unref?.()
+
+const authApp = createAuthApp(pool, gezyloginConfig, client, sessions, {
+	onLogin: () => schoolName.refresh().then(() => undefined),
+})
+const apiApp = createApiApp(pool, {
+	sessions,
+	config: gezyloginConfig,
+	schoolName,
+})
 const staticDir = join(dirname(fileURLToPath(import.meta.url)), '..')
 
-startServer(config, pool, authApp, { staticDir })
+startServer(config, pool, authApp, { staticDir, apiApp })

@@ -3,16 +3,19 @@ import { join } from 'node:path'
 import { Elysia } from 'elysia'
 import type { AppConfig } from './config.js'
 import type { DbPool } from './db/pool.js'
+import type { createApiApp } from './http/api-routes.js'
 import type { createAuthApp } from './http/auth-routes.js'
 import { AppError } from './http/errors.js'
 
 export const SERVICE_NAME = 'gezy-perpus'
-export const SERVICE_VERSION = '0.1.0'
+export const SERVICE_VERSION = '0.2.0'
 export const MAX_REQUEST_BODY_BYTES = 1024 * 1024
 
 export interface CreateAppOptions {
 	/** Direktori berisi index.html shell UI; GET / menyajikannya. */
 	readonly staticDir?: string
+	/** Rute API /api/v1 (0.2.0). */
+	readonly apiApp?: ReturnType<typeof createApiApp>
 }
 
 export function createApp(
@@ -80,6 +83,7 @@ export function createApp(
 		})
 
 	if (authApp !== undefined) app.use(authApp)
+	if (options.apiApp !== undefined) app.use(options.apiApp)
 	return app
 }
 

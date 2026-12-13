@@ -73,11 +73,17 @@ function redirectResponse(url: string, cookies: string[]): Response {
 	return response
 }
 
+export interface AuthAppOptions {
+	/** Dipanggil sesudah login SSO berhasil (mis. segarkan nama sekolah pusat). */
+	readonly onLogin?: () => Promise<void>
+}
+
 export function createAuthApp(
 	pool: DbPool,
 	config: GezyLoginConfig,
 	client: GezyLoginClient,
 	sessions: SessionService,
+	options: AuthAppOptions = {},
 ) {
 	const startLogin = async ({ query }: { query: Record<string, unknown> }) => {
 		const state = randomTokenString()
@@ -162,6 +168,11 @@ export function createAuthApp(
 					throw error
 				}
 				const session = await sessions.createSession(user.id, tokens)
+				// Nama sekolah pusat disegarkan sesudah login; gagal
+				// di sini tidak boleh menggagalkan login.
+				if (options.onLogin !== undefined) {
+					void options.onLogin().catch(() => {})
+				}
 				return redirectResponse(loginState.redirect_after ?? '/', [
 					session.cookie,
 					stateCookieValue('', config.cookieSecure, 0),
@@ -197,10 +208,11 @@ export function createAuthApp(
 						email: string | null
 						school: string | null
 						role: string
+						role_override: number
 						status: string
 					})[]
 				>(
-					'SELECT id, full_name, username, email, school, role, status FROM users WHERE id = ?',
+					'SELECT id, full_name, username, email, school, role, role_override, status FROM users WHERE id = ?',
 					[resolved.userId],
 				)
 				const user = rows[0]
@@ -210,6 +222,7 @@ export function createAuthApp(
 				return {
 					id: user.id,
 					role: user.role,
+					roleOverride: Number(user.role_override) === 1,
 					fullName: user.full_name,
 					username: user.username,
 					email: user.email,

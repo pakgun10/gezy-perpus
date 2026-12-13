@@ -6,10 +6,11 @@
 <meta name="theme-color" content="#f6f7fb">
 <title>Gezy-Perpus — Perpustakaan Sekolah</title>
 <style>
-:root{color-scheme:light;--canvas:#f6f7fb;--surface:#fff;--ink:#20233d;--muted:#565a73;--line:#e8eaf1;--primary:#6257ce;--primary-deep:#6257ce;--primary-soft:#f0efff;--focus:#8177ee;--radius:16px;--shadow:0 8px 28px #272a4810;font:16px/1.5 system-ui,sans-serif}
-[data-theme="dark"]{color-scheme:dark;--canvas:#13141f;--surface:#1e2030;--ink:#eceef7;--muted:#b6bad2;--line:#33364e;--primary:#9d94f2;--primary-deep:#6a5fe0;--primary-soft:#2b2a4f;--focus:#a49cf5;--shadow:0 8px 28px #00000066}
+:root{color-scheme:light;--canvas:#f6f7fb;--surface:#fff;--ink:#20233d;--muted:#565a73;--line:#e8eaf1;--primary:#6257ce;--primary-deep:#6257ce;--primary-soft:#f0efff;--focus:#8177ee;--danger:#b3261e;--ok:#137333;--radius:16px;--shadow:0 8px 28px #272a4810;font:16px/1.5 system-ui,sans-serif}
+[data-theme="dark"]{color-scheme:dark;--canvas:#13141f;--surface:#1e2030;--ink:#eceef7;--muted:#b6bad2;--line:#33364e;--primary:#9d94f2;--primary-deep:#6a5fe0;--primary-soft:#2b2a4f;--focus:#a49cf5;--danger:#f2b8b5;--ok:#81c995;--shadow:0 8px 28px #00000066}
 *{box-sizing:border-box}body{margin:0;background:var(--canvas);color:var(--ink)}
-button{font:inherit;cursor:pointer}button:focus-visible,a:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+[hidden]{display:none!important}
+button{font:inherit;cursor:pointer}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .sidebar{position:fixed;inset:0 auto 0 0;width:264px;background:var(--surface);border-right:1px solid var(--line);padding:22px 16px;display:flex;flex-direction:column;z-index:5}
 .brand{display:flex;align-items:center;gap:10px;padding:0 8px 20px;font-weight:800;font-size:22px;letter-spacing:-.8px}
 .brand-mark{display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--primary-deep);color:#fff}
@@ -26,18 +27,38 @@ button{font:inherit;cursor:pointer}button:focus-visible,a:focus-visible{outline:
 .crumb{font-size:15px;color:var(--muted)}.crumb strong{color:var(--ink)}
 .top-actions{display:flex;align-items:center;gap:12px}
 .icon-btn{position:relative;display:inline-grid;place-items:center;width:38px;height:38px;border:1px solid var(--line);background:var(--surface);border-radius:10px;color:var(--muted);font-size:18px}
-.apps-panel{position:absolute;top:64px;right:16px;width:min(320px,calc(100vw - 24px));background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);z-index:15;padding:14px}
+.apps-panel{position:absolute;top:64px;right:16px;width:min(340px,calc(100vw - 24px));background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);z-index:15;padding:14px}
 .apps-panel h2{font-size:16px;margin:0 0 10px}
-.apps-panel a{display:block;padding:10px 12px;border:1px solid var(--line);border-radius:10px;color:var(--ink);text-decoration:none;font-weight:600}
+.apps-panel a,.apps-panel .app-current{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;color:var(--ink);text-decoration:none;font-weight:600;margin-bottom:8px}
+.apps-panel .app-current{background:var(--primary-soft);color:var(--muted);cursor:default}
 .apps-panel p{color:var(--muted);font-size:13px;margin:10px 0 0}
-.btn{border:1px solid transparent;border-radius:10px;padding:10px 14px;font-weight:700;font-size:15px;text-decoration:none;display:inline-block}
+.btn{border:1px solid transparent;border-radius:10px;padding:10px 14px;font-weight:700;font-size:15px;text-decoration:none;display:inline-block;background:var(--surface);color:var(--ink)}
 .btn-primary{background:var(--primary-deep);color:#fff}
 .btn-secondary{background:var(--surface);border-color:var(--line);color:var(--ink)}
+.btn-small{padding:6px 10px;font-size:13px}
+.btn[disabled]{opacity:.55;cursor:default}
 main{max-width:1440px;width:100%;margin:0 auto;padding:30px 34px 28px;flex:1}
 .eyebrow{font-size:13px;font-weight:700;letter-spacing:1.15px;text-transform:uppercase;color:var(--primary);margin:0 0 6px}
 h1{font-size:28px;margin:0 0 6px}.sub{color:var(--muted);margin:0 0 22px}
-.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px;margin-bottom:16px}
+.panel h2{font-size:18px;margin:0 0 10px}
 .badge{display:inline-flex;border-radius:20px;padding:4px 8px;font-size:13px;font-weight:700;background:var(--primary-soft);color:var(--primary)}
+.badge-muted{background:var(--canvas);color:var(--muted)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px}
+.card .num{font-size:30px;font-weight:800;line-height:1.1}
+.card .lbl{color:var(--muted);font-size:14px}
+.controls{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+.controls input,.controls select{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;font-size:15px}
+.controls input[type=search]{flex:1;min-width:180px}
+.table-wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-size:13px;letter-spacing:.6px;text-transform:uppercase}
+.muted{color:var(--muted)} .small{font-size:13px}
+.err{color:var(--danger)} .ok{color:var(--ok)}
+.pager{display:flex;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap}
+ul.plain{margin:8px 0;padding-left:20px}
 .footer{text-align:center;color:var(--muted);font-size:13px;padding:22px 16px;border-top:1px solid var(--line);background:var(--surface)}
 .footer div{line-height:1.6}
 .bottom-nav{display:none}
@@ -72,55 +93,318 @@ main{padding:22px 16px 96px}
   </header>
   <div class="apps-panel" id="apps-panel" hidden>
     <h2>Aplikasi</h2>
-    <a href="https://sso.pakgun.web.id/portal">Portal GezyLogin</a>
-    <p>Pengalih aplikasi dari Directory menyusul di 0.2.0; untuk sekarang tautan Portal saja.</p>
+    <div id="apps-list"><p>Memuat…</p></div>
   </div>
   <main>
     <p class="eyebrow" id="page-eyebrow">Beranda</p>
     <h1 id="page-title">Perpustakaan Sekolah</h1>
     <p class="sub" id="page-sub">Katalog, sirkulasi, dan anggota dalam satu tempat.</p>
-    <section class="panel">
-      <span class="badge">Fondasi 0.1.0</span>
-      <p id="page-body">Halaman ini placeholder berlabel. Fitur katalog, sirkulasi, anggota, dan laporan dibangun bertahap sesuai rencana; data contoh tidak ditampilkan sebagai data asli.</p>
-    </section>
+    <div id="page-content"></div>
   </main>
   <footer class="footer">
     <div id="footer-text">© 2026 GezyTech App · Dikembangkan oleh PakGun</div>
-    <div>Versi 0.1.0</div>
+    <div>Versi 0.2.0</div>
   </footer>
 </div>
 <nav class="bottom-nav" id="bottom-nav" aria-label="Navigasi bawah"></nav>
 <script>
 const MENUS = [
-  ['Beranda', '⌂', 'Perpustakaan Sekolah', 'Katalog, sirkulasi, dan anggota dalam satu tempat.'],
-  ['Katalog', '▤', 'Katalog Buku', 'Pencarian dan koleksi buku perpustakaan.'],
-  ['Sirkulasi', '⇄', 'Sirkulasi', 'Pinjam, kembali, perpanjang, dan denda.'],
-  ['Anggota', '☺', 'Anggota', 'Murid dan guru hasil sinkronisasi Directory.'],
-  ['Laporan', '▥', 'Laporan', 'Pinjaman aktif, terlambat, dan buku populer.'],
-  ['Pengaturan', '⚙', 'Pengaturan', 'Aturan sirkulasi dan sinkronisasi data master.'],
+  { id: 'beranda', label: 'Beranda', icon: '⌂', title: 'Perpustakaan Sekolah', sub: 'Katalog, sirkulasi, dan anggota dalam satu tempat.' },
+  { id: 'katalog', label: 'Katalog', icon: '▤', title: 'Katalog Buku', sub: 'Pencarian dan koleksi buku perpustakaan.' },
+  { id: 'sirkulasi', label: 'Sirkulasi', icon: '⇄', title: 'Sirkulasi', sub: 'Pinjam, kembali, perpanjang, dan denda.' },
+  { id: 'anggota', label: 'Anggota', icon: '☺', title: 'Anggota', sub: 'Murid dan guru hasil sinkronisasi Directory.' },
+  { id: 'laporan', label: 'Laporan', icon: '▥', title: 'Laporan', sub: 'Pinjaman aktif, terlambat, dan buku populer.' },
+  { id: 'pengaturan', label: 'Pengaturan', icon: '⚙', title: 'Pengaturan', sub: 'Sinkronisasi data master dan aturan sirkulasi.' },
 ]
-let current = 0
+let me = null
+let current = 'beranda'
+const content = document.getElementById('page-content')
+
+function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+}
+async function api(path, options) {
+  const res = await fetch(path, options)
+  const body = await res.json().catch(() => null)
+  if (!res.ok) {
+    throw new Error(body?.error?.message || `Permintaan gagal (HTTP ${res.status})`)
+  }
+  return body
+}
+function visibleMenus() {
+  return MENUS.filter((m) => {
+    if (m.id === 'anggota') return me && ['admin', 'petugas', 'guru'].includes(me.role)
+    if (m.id === 'pengaturan') return me && me.role === 'admin'
+    return true
+  })
+}
 function renderNav() {
-  const html = MENUS.map((m, i) =>
-    `<button data-i="${i}" ${i === current ? 'aria-current="page"' : ''}><span aria-hidden="true">${m[1]}</span>${m[0]}</button>`).join('')
+  const html = visibleMenus().map((m) =>
+    `<button data-menu="${m.id}" ${m.id === current ? 'aria-current="page"' : ''}><span aria-hidden="true">${m.icon}</span>${m.label}</button>`).join('')
   document.getElementById('side-nav').innerHTML = html
   document.getElementById('bottom-nav').innerHTML = html
-  document.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', () => {
-    current = Number(b.dataset.i)
-    const m = MENUS[current]
-    document.getElementById('page-eyebrow').textContent = m[0]
-    document.getElementById('page-title').textContent = m[2]
-    document.getElementById('page-sub').textContent = m[3]
-    renderNav()
-  }))
+  document.querySelectorAll('[data-menu]').forEach((b) =>
+    b.addEventListener('click', () => showPage(b.dataset.menu)))
 }
-renderNav()
+function showPage(id) {
+  current = id
+  const m = MENUS.find((x) => x.id === id)
+  document.getElementById('page-eyebrow').textContent = m.label
+  document.getElementById('page-title').textContent = m.title
+  document.getElementById('page-sub').textContent = m.sub
+  renderNav()
+  if (id === 'beranda') renderBeranda()
+  else if (id === 'anggota') renderAnggota()
+  else if (id === 'pengaturan') renderPengaturan()
+  else renderPlaceholder(id)
+}
+function renderPlaceholder(id) {
+  const versi = { katalog: '0.3.0', sirkulasi: '0.4.0', laporan: '0.5.0' }[id] || ''
+  content.innerHTML = `<section class="panel"><span class="badge">Menyusul ${versi}</span>
+    <p>Halaman ini placeholder berlabel. Fiturnya dibangun bertahap sesuai rencana; data contoh tidak ditampilkan sebagai data asli.</p></section>`
+}
+async function renderBeranda() {
+  if (!me) {
+    content.innerHTML = `<section class="panel"><span class="badge">Fondasi 0.2.0</span>
+      <p>Masuk dengan GezyLogin untuk melihat ringkasan anggota dan status sinkronisasi.</p>
+      <p><a class="btn btn-primary" href="/auth/sso/start">Masuk dengan GezyLogin</a></p></section>`
+    return
+  }
+  content.innerHTML = '<section class="panel"><p class="muted">Memuat ringkasan…</p></section>'
+  try {
+    const d = await api('/api/v1/dashboard')
+    const last = d.lastSync
+    const lastText = last
+      ? `${esc(last.mode)} · ${esc(last.status)} · ${esc(new Date(last.startedAt).toLocaleString('id-ID'))}`
+      : 'belum pernah sinkronisasi'
+    content.innerHTML = `
+      <div class="cards">
+        <div class="card"><div class="num">${d.members.murid}</div><div class="lbl">Murid aktif</div></div>
+        <div class="card"><div class="num">${d.members.guru}</div><div class="lbl">Guru aktif</div></div>
+        <div class="card"><div class="num">${d.members.petugas}</div><div class="lbl">Petugas</div></div>
+        <div class="card"><div class="num">${d.members.admin}</div><div class="lbl">Admin</div></div>
+        <div class="card"><div class="num">${d.classes}</div><div class="lbl">Kelas periode aktif</div></div>
+        <div class="card"><div class="num">${d.activeEnrollments}</div><div class="lbl">Enrolmen aktif</div></div>
+      </div>
+      <section class="panel"><h2>Sinkronisasi Directory</h2>
+        <p>${d.syncConfigured
+          ? '<span class="ok">Terkonfigurasi</span> (klien confidential).'
+          : '<span class="err">Belum dikonfigurasi</span> — GEZYLOGIN_CLIENT_SECRET kosong.'}</p>
+        <p class="muted">Terakhir: ${lastText}</p>
+        ${me.role === 'admin' ? '<p><button class="btn btn-secondary btn-small" id="goto-sync">Buka Pengaturan</button></p>' : ''}
+      </section>`
+    document.getElementById('goto-sync')?.addEventListener('click', () => showPage('pengaturan'))
+  } catch (e) {
+    content.innerHTML = `<section class="panel"><p class="err">${esc(e.message)}</p></section>`
+  }
+}
+
+// --- Anggota ---------------------------------------------------------------
+const memberState = { search: '', role: '', classId: '', status: 'active', page: 1 }
+async function renderAnggota() {
+  content.innerHTML = `
+    <section class="panel">
+      <div class="controls">
+        <input type="search" id="m-search" placeholder="Cari nama atau username…" value="${esc(memberState.search)}">
+        <select id="m-role">
+          <option value="">Semua peran</option>
+          ${['admin', 'petugas', 'guru', 'murid'].map((r) => `<option value="${r}" ${memberState.role === r ? 'selected' : ''}>${r}</option>`).join('')}
+        </select>
+        <select id="m-class"><option value="">Semua kelas</option></select>
+        <select id="m-status">
+          <option value="active" ${memberState.status === 'active' ? 'selected' : ''}>Aktif</option>
+          <option value="deactivated" ${memberState.status === 'deactivated' ? 'selected' : ''}>Nonaktif</option>
+          <option value="" ${memberState.status === '' ? 'selected' : ''}>Semua status</option>
+        </select>
+      </div>
+      <div id="m-result"><p class="muted">Memuat anggota…</p></div>
+    </section>`
+  try {
+    const { classes } = await api('/api/v1/classes')
+    const sel = document.getElementById('m-class')
+    for (const c of classes) {
+      const opt = document.createElement('option')
+      opt.value = c.id
+      opt.textContent = `${c.name} (${c.students})`
+      if (String(c.id) === memberState.classId) opt.selected = true
+      sel.appendChild(opt)
+    }
+  } catch { /* filter kelas opsional */ }
+  let timer = null
+  document.getElementById('m-search').addEventListener('input', (e) => {
+    clearTimeout(timer)
+    timer = setTimeout(() => { memberState.search = e.target.value; memberState.page = 1; loadMembers() }, 300)
+  })
+  for (const [id, key] of [['m-role', 'role'], ['m-class', 'classId'], ['m-status', 'status']]) {
+    document.getElementById(id).addEventListener('change', (e) => {
+      memberState[key] = e.target.value; memberState.page = 1; loadMembers()
+    })
+  }
+  loadMembers()
+}
+async function loadMembers() {
+  const box = document.getElementById('m-result')
+  if (!box) return
+  const q = new URLSearchParams({
+    search: memberState.search, role: memberState.role,
+    classId: memberState.classId, status: memberState.status,
+    page: memberState.page, pageSize: 25,
+  })
+  try {
+    const d = await api(`/api/v1/members?${q}`)
+    const rows = d.members.map((m) => {
+      let action = ''
+      if (me.role === 'admin' && m.status === 'active' && m.role !== 'admin') {
+        action = m.roleOverride
+          ? `<button class="btn btn-secondary btn-small" data-petugas="${m.id}:0">Lepas petugas</button>`
+          : `<button class="btn btn-secondary btn-small" data-petugas="${m.id}:1">Jadikan petugas</button>`
+      }
+      return `<tr><td><strong>${esc(m.fullName)}</strong><br><span class="muted small">${esc(m.username ?? '—')}</span></td>
+        <td>${esc(m.role)}${m.roleOverride ? ' <span class="badge badge-muted">lokal</span>' : ''}</td>
+        <td>${esc(m.className ?? '—')}</td>
+        <td>${esc(m.phone ?? '—')}</td>
+        <td>${m.status === 'active' ? '<span class="ok">aktif</span>' : '<span class="err">nonaktif</span>'}</td>
+        <td>${action}</td></tr>`
+    }).join('')
+    box.innerHTML = `
+      <div class="table-wrap"><table>
+        <thead><tr><th>Nama</th><th>Peran</th><th>Kelas</th><th>Phone</th><th>Status</th><th></th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="6" class="muted">Tidak ada anggota yang cocok.</td></tr>'}</tbody>
+      </table></div>
+      <div class="pager">
+        <button class="btn btn-secondary btn-small" id="m-prev" ${d.page <= 1 ? 'disabled' : ''}>← Sebelumnya</button>
+        <span class="muted">Halaman ${d.page} dari ${d.totalPages} · ${d.total} anggota</span>
+        <button class="btn btn-secondary btn-small" id="m-next" ${d.page >= d.totalPages ? 'disabled' : ''}>Berikutnya →</button>
+      </div>
+      <p class="err" id="m-error"></p>`
+    document.getElementById('m-prev')?.addEventListener('click', () => { memberState.page--; loadMembers() })
+    document.getElementById('m-next')?.addEventListener('click', () => { memberState.page++; loadMembers() })
+    box.querySelectorAll('[data-petugas]').forEach((b) => b.addEventListener('click', async () => {
+      const [id, val] = b.dataset.petugas.split(':')
+      b.disabled = true
+      try {
+        await api(`/api/v1/members/${id}/role`, {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ petugas: val === '1' }),
+        })
+        loadMembers()
+      } catch (e) {
+        document.getElementById('m-error').textContent = e.message
+        b.disabled = false
+      }
+    }))
+  } catch (e) {
+    box.innerHTML = `<p class="err">${esc(e.message)}</p>`
+  }
+}
+
+// --- Pengaturan / Sinkronisasi ---------------------------------------------
+function countsTable(counts) {
+  if (!counts) return ''
+  const rows = Object.entries(counts).map(([g, c]) =>
+    `<tr><td>${esc(g)}</td><td>${c.dibuat}</td><td>${c.diperbarui}</td><td>${c.dilewati}</td><td>${c.gagal}</td></tr>`).join('')
+  return `<div class="table-wrap"><table>
+    <thead><tr><th>Entitas</th><th>Dibuat</th><th>Diperbarui</th><th>Dilewati</th><th>Gagal</th></tr></thead>
+    <tbody>${rows}</tbody></table></div>`
+}
+function reportHtml(report) {
+  if (!report) return ''
+  const errors = (report.errors || []).map((e) =>
+    `<li><strong>${esc(e.entitas)}</strong> ${esc(e.kunci)} — ${esc(e.pesan)}</li>`).join('')
+  const catatan = (report.catatan || []).map((c) => `<li>${esc(c)}</li>`).join('')
+  return `${countsTable(report.counts)}
+    ${errors ? `<h3>Baris Gagal</h3><ul class="plain">${errors}</ul>` : ''}
+    ${catatan ? `<h3>Catatan</h3><ul class="plain">${catatan}</ul>` : ''}`
+}
+async function renderPengaturan() {
+  content.innerHTML = '<section class="panel"><p class="muted">Memuat status sinkronisasi…</p></section>'
+  try {
+    const d = await api('/api/v1/admin/sync')
+    const runs = d.runs.map((r) => `
+      <details>
+        <summary>#${r.id} · ${esc(r.mode)} · ${esc(r.status)} · ${esc(new Date(r.startedAt).toLocaleString('id-ID'))}</summary>
+        ${reportHtml(r)}
+      </details>`).join('')
+    content.innerHTML = `
+      <section class="panel">
+        <h2>Sinkronisasi Directory</h2>
+        <p class="muted">Satu arah GezyLogin → lokal: periode aktif, kelas + wali, guru, murid, enrolmen aktif, phone. Mapel dan penugasan mengajar tidak disinkronkan.</p>
+        ${d.configured
+          ? `<p><span class="ok">Terkonfigurasi</span> — klien <strong>${esc(d.clientId)}</strong> di ${esc(d.issuer)}.</p>
+             <div class="controls">
+               <button class="btn btn-secondary" id="sync-simulasi">Simulasi</button>
+               <button class="btn btn-primary" id="sync-terapkan">Terapkan</button>
+             </div>`
+          : `<p class="err">${esc(d.hint)}</p>`}
+        <p class="err" id="sync-error"></p>
+        <div id="sync-report"></div>
+      </section>
+      <section class="panel"><h2>Riwayat Sinkronisasi</h2>
+        ${runs || '<p class="muted">Belum ada riwayat.</p>'}
+      </section>`
+    document.getElementById('sync-simulasi')?.addEventListener('click', async (e) => {
+      e.target.disabled = true
+      document.getElementById('sync-report').innerHTML = '<p class="muted">Menjalankan simulasi…</p>'
+      try {
+        const { report } = await api('/api/v1/admin/sync/simulasi', { method: 'POST' })
+        document.getElementById('sync-report').innerHTML =
+          `<h3>Hasil Simulasi (${esc(report.status)})</h3>${reportHtml(report)}`
+      } catch (err) {
+        document.getElementById('sync-error').textContent = err.message
+      } finally { e.target.disabled = false }
+    })
+    document.getElementById('sync-terapkan')?.addEventListener('click', async (e) => {
+      e.target.disabled = true
+      try {
+        const r = await api('/api/v1/admin/sync', { method: 'POST' })
+        document.getElementById('sync-report').innerHTML =
+          `<p>Sinkronisasi berjalan di latar belakang (run #${r.runId}). Halaman ini memuat ulang statusnya…</p>`
+        pollSync()
+      } catch (err) {
+        document.getElementById('sync-error').textContent = err.message
+        e.target.disabled = false
+      }
+    })
+  } catch (e) {
+    content.innerHTML = `<section class="panel"><p class="err">${esc(e.message)}</p></section>`
+  }
+}
+async function pollSync(tries = 0) {
+  if (current !== 'pengaturan' || tries > 40) return
+  await new Promise((r) => setTimeout(r, 3000))
+  try {
+    const d = await api('/api/v1/admin/sync')
+    if (d.runs[0]?.status === 'berjalan') return pollSync(tries + 1)
+  } catch { /* muat ulang saja */ }
+  if (current === 'pengaturan') renderPengaturan()
+}
+
+// --- Pengalih aplikasi -------------------------------------------------------
 const appsBtn = document.getElementById('apps-btn')
 const appsPanel = document.getElementById('apps-panel')
-appsBtn.addEventListener('click', () => {
+let appsLoaded = false
+appsBtn.addEventListener('click', async () => {
   const open = appsPanel.hidden
   appsPanel.hidden = !open
   appsBtn.setAttribute('aria-expanded', String(open))
+  if (!open || appsLoaded) return
+  const list = document.getElementById('apps-list')
+  if (!me) {
+    list.innerHTML = '<a href="https://sso.pakgun.web.id/portal">Portal GezyLogin</a><p>Masuk dulu untuk melihat aplikasi lain.</p>'
+    return
+  }
+  try {
+    const d = await api('/api/v1/apps')
+    const items = d.apps.map((a) => a.current
+      ? `<span class="app-current">${esc(a.icon ? a.icon + ' ' : '')}${esc(a.name)}<span class="badge">Sekarang</span></span>`
+      : `<a href="${esc(a.href)}">${esc(a.icon ? a.icon + ' ' : '')}${esc(a.name)}${a.ssoReady ? '' : ' <span class="badge badge-muted">login lama</span>'}</a>`).join('')
+    list.innerHTML = `${items}<a href="${esc(d.portal)}">Portal GezyLogin</a>
+      ${d.source === 'fallback' ? '<p>Daftar aplikasi dari Directory belum tersedia; tautan Portal saja.</p>' : ''}`
+    appsLoaded = true
+  } catch {
+    list.innerHTML = '<a href="https://sso.pakgun.web.id/portal">Portal GezyLogin</a>'
+  }
 })
 document.addEventListener('click', (e) => {
   if (!appsPanel.hidden && !appsPanel.contains(e.target) && e.target !== appsBtn) {
@@ -128,6 +412,8 @@ document.addEventListener('click', (e) => {
     appsBtn.setAttribute('aria-expanded', 'false')
   }
 })
+
+// --- Tema + sesi -------------------------------------------------------------
 const savedTheme = localStorage.getItem('gezyperpus_theme')
 if (savedTheme) document.documentElement.dataset.theme = savedTheme
 document.getElementById('theme-btn').addEventListener('click', () => {
@@ -135,21 +421,34 @@ document.getElementById('theme-btn').addEventListener('click', () => {
   document.documentElement.dataset.theme = next
   localStorage.setItem('gezyperpus_theme', next)
 })
-fetch('/auth/me').then(async (res) => {
-  if (!res.ok) return
-  const me = await res.json()
-  document.getElementById('profile').textContent = `${me.fullName} · ${me.role}`
-  document.getElementById('login-btn').hidden = true
-  document.getElementById('logout-btn').hidden = false
-  if (me.school) {
-    document.getElementById('school-name').textContent = me.school
-    document.getElementById('school-crumb').textContent = me.school
-  }
-}).catch(() => {})
 document.getElementById('logout-btn').addEventListener('click', async () => {
   await fetch('/auth/logout', { method: 'POST' }).catch(() => {})
   location.reload()
 })
+
+async function init() {
+  renderNav()
+  showPage('beranda')
+  try {
+    const res = await fetch('/auth/me')
+    if (!res.ok) return
+    me = await res.json()
+    document.getElementById('profile').textContent = `${me.fullName} · ${me.role}`
+    document.getElementById('login-btn').hidden = true
+    document.getElementById('logout-btn').hidden = false
+    renderNav()
+    showPage(current)
+    const school = await api('/api/v1/school').catch(() => null)
+    if (school?.name) {
+      document.getElementById('school-name').textContent = school.name
+      document.getElementById('school-crumb').textContent = school.name
+    }
+    if (school?.footerText) {
+      document.getElementById('footer-text').textContent = school.footerText
+    }
+  } catch { /* belum masuk */ }
+}
+init()
 </script>
 </body>
 </html>

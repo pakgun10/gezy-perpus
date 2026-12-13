@@ -1,0 +1,251 @@
+/**
+ * Nama sekolah + teks footer pusat GezyLogin (0.2.0).
+ *
+ * Sumber kebenaran adalah GezyLogin: server mengambilnya dari
+ * Directory `GET /api/directory/school` dengan token
+ * client_credentials scope directory:read (secret klien perpus).
+ * Secret/token hanya di server; browser menerima nama jadi lewat
+ * `GET /api/v1/school`.
+ *
+ * Kontrak pusat: `{"name":"...","footer_text":"..."}`; respons
+ * apps pengguna juga memuat `school:{name,footer_text}` — kedua
+ * bentuk dibaca defensif. Cache persisten di `app_settings`
+ * (kunci school_name + school_footer_text) supaya nama tetap
+ * tampil saat pusat mati dan sesudah restart. Segarkan: saat
+ * sinkronisasi (token yang sama), berkala TTL 6 jam, sesudah
+ * login SSO, dan dari respons pengalih aplikasi. Pusat gagal ->
+ * cache terakhir; belum pernah berhasil -> bawaan. Tidak pernah
+ * kosong, tidak pernah melempar.
+ */
+
+import type { RowDataPacket } from 'mysql2/promise'
+import type { GezyLoginConfig } from '../config.js'
+import type { DbPool } from '../db/pool.js'
+import {
+	DirectoryClient,
+	directoryConfigured,
+	type FetchFn,
+} from '../directory/client.js'
+
+export const DEFAULT_SCHOOL_NAME = 'SMPN 1 Punggur'
+export const DEFAULT_FOOTER_TEXT =
+	'© 2026 GezyTech App · Dikembangkan oleh PakGun'
+
+export const SCHOOL_NAME_SETTING_KEY = 'school_name'
+export const SCHOOL_FOOTER_SETTING_KEY = 'school_footer_text'
+export const SCHOOL_NAME_TTL_MS = 6 * 60 * 60 * 1000
+export const SCHOOL_NAME_RETRY_MS = 15 * 60 * 1000
+
+export interface SchoolNameResult {
+	readonly name: string
+	readonly footerText: string
+	readonly source: 'directory' | 'cache' | 'default'
+}
+
+export interface CentralSchoolProfile {
+	readonly name: string | null
+	readonly footerText: string | null
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function cleanText(value: unknown, maxLength: number): string | null {
+	if (typeof value !== 'string') return null
+	const trimmed = value.trim().replace(/\s+/g, ' ').slice(0, maxLength)
+	return trimmed === '' ? null : trimmed
+}
+
+function cleanName(value: unknown): string | null {
+	return cleanText(value, 200)
+}
+
+/** Respons pusat -> profil bersih. Murni (diuji unit). */
+export function parseSchoolPayload(body: unknown): CentralSchoolProfile {
+	if (!isRecord(body)) return { name: null, footerText: null }
+	const school = isRecord(body.school) ? body.school : null
+	return {
+		name:
+			cleanName(body.name) ??
+			(typeof body.school === 'string'
+				? cleanName(body.school)
+				: cleanName(school?.name)),
+		footerText:
+			cleanText(body.footer_text, 300) ?? cleanText(school?.footer_text, 300),
+	}
+}
+
+interface SettingRow extends RowDataPacket {
+	setting_key: string
+	setting_value: string
+	updated_at: Date | string
+}
+
+interface SchoolCache {
+	readonly name: string | null
+	readonly footerText: string | null
+	readonly updatedAt: number
+}
+
+export class SchoolNameService {
+	private lastAttemptAt = 0
+	private readonly client: DirectoryClient | null
+
+	constructor(
+		private readonly pool: DbPool,
+		private readonly config: GezyLoginConfig | null,
+		fetchFn: FetchFn = fetch,
+	) {
+		this.client = config === null ? null : new DirectoryClient(config, fetchFn)
+	}
+
+	private async readCache(): Promise<SchoolCache | null> {
+		try {
+			const [rows] = await this.pool.query<SettingRow[]>(
+				'SELECT setting_key, setting_value, updated_at FROM app_settings WHERE setting_key IN (?, ?)',
+				[SCHOOL_NAME_SETTING_KEY, SCHOOL_FOOTER_SETTING_KEY],
+			)
+			let name: string | null = null
+			let footerText: string | null = null
+			let updatedAt = Number.POSITIVE_INFINITY
+			for (const row of rows) {
+				const at = new Date(row.updated_at).getTime()
+				if (row.setting_key === SCHOOL_NAME_SETTING_KEY) {
+					name = cleanName(row.setting_value)
+					if (name !== null && Number.isFinite(at)) {
+						updatedAt = Math.min(updatedAt, at)
+					}
+				} else if (row.setting_key === SCHOOL_FOOTER_SETTING_KEY) {
+					footerText = cleanText(row.setting_value, 300)
+					if (footerText !== null && Number.isFinite(at)) {
+						updatedAt = Math.min(updatedAt, at)
+					}
+				}
+			}
+			if (name === null && footerText === null) return null
+			return {
+				name,
+				footerText,
+				updatedAt: Number.isFinite(updatedAt) ? updatedAt : 0,
+			}
+		} catch (error) {
+			console.error(
+				'[school] cache nama sekolah tidak bisa dibaca:',
+				error instanceof Error ? error.message : error,
+			)
+			return null
+		}
+	}
+
+	/** Simpan profil pusat; field kosong tidak menimpa cache. */
+	async storeProfile(profile: CentralSchoolProfile): Promise<boolean> {
+		const entries: [string, string][] = []
+		const name = cleanName(profile.name)
+		const footerText = cleanText(profile.footerText, 300)
+		if (name !== null) entries.push([SCHOOL_NAME_SETTING_KEY, name])
+		if (footerText !== null) {
+			entries.push([SCHOOL_FOOTER_SETTING_KEY, footerText])
+		}
+		if (entries.length === 0) return false
+		try {
+			await this.pool.query(
+				`INSERT INTO app_settings (setting_key, setting_value)
+				 VALUES ${entries.map(() => '(?, ?)').join(', ')}
+				 ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)`,
+				entries.flat(),
+			)
+			return true
+		} catch (error) {
+			console.error(
+				'[school] cache nama sekolah tidak bisa disimpan:',
+				error instanceof Error ? error.message : error,
+			)
+			return false
+		}
+	}
+
+	private fallback(cache: SchoolCache | null): SchoolNameResult {
+		if (cache === null) {
+			return {
+				name: DEFAULT_SCHOOL_NAME,
+				footerText: DEFAULT_FOOTER_TEXT,
+				source: 'default',
+			}
+		}
+		return {
+			name: cache.name ?? DEFAULT_SCHOOL_NAME,
+			footerText: cache.footerText ?? DEFAULT_FOOTER_TEXT,
+			source: 'cache',
+		}
+	}
+
+	/**
+	 * Ambil profil dari pusat memakai token Directory yang sudah ada
+	 * (jalur sinkronisasi). write=false = simulasi, cache tidak
+	 * diubah. Null bila gagal total; tidak pernah melempar.
+	 */
+	async refreshWithToken(
+		token: string,
+		write: boolean,
+	): Promise<CentralSchoolProfile | null> {
+		if (this.client === null) return null
+		this.lastAttemptAt = Date.now()
+		try {
+			const body = await this.client.fetchSchool(token)
+			const profile = parseSchoolPayload(body)
+			if (profile.name === null && profile.footerText === null) return null
+			if (write) await this.storeProfile(profile)
+			return profile
+		} catch (error) {
+			console.error(
+				'[school] nama sekolah pusat gagal diambil:',
+				error instanceof Error ? error.message : error,
+			)
+			return null
+		}
+	}
+
+	/** Penyegaran paksa (login, interval, awal server). */
+	async refresh(): Promise<SchoolNameResult> {
+		const cache = await this.readCache()
+		if (
+			this.config === null ||
+			this.client === null ||
+			!directoryConfigured(this.config)
+		) {
+			return this.fallback(cache)
+		}
+		this.lastAttemptAt = Date.now()
+		try {
+			const token = await this.client.requestToken()
+			const profile = await this.refreshWithToken(token, true)
+			if (profile !== null) {
+				return {
+					name: profile.name ?? cache?.name ?? DEFAULT_SCHOOL_NAME,
+					footerText:
+						profile.footerText ?? cache?.footerText ?? DEFAULT_FOOTER_TEXT,
+					source: 'directory',
+				}
+			}
+		} catch (error) {
+			console.error(
+				'[school] nama sekolah pusat gagal diambil:',
+				error instanceof Error ? error.message : error,
+			)
+		}
+		return this.fallback(cache)
+	}
+
+	/** Nama + footer sekarang; cache segar langsung dipakai. */
+	async current(now: number = Date.now()): Promise<SchoolNameResult> {
+		const cache = await this.readCache()
+		if (cache !== null && now - cache.updatedAt < SCHOOL_NAME_TTL_MS) {
+			return this.fallback(cache)
+		}
+		if (now - this.lastAttemptAt < SCHOOL_NAME_RETRY_MS) {
+			return this.fallback(cache)
+		}
+		return this.refresh()
+	}
+}

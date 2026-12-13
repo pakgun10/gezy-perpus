@@ -1,0 +1,358 @@
+/**
+ * Rute API /api/v1 (0.2.0) — semua butuh sesi (lihat principal.ts).
+ *
+ * GET  /api/v1/school            nama sekolah + footer pusat (cache)
+ * GET  /api/v1/apps              pengalih aplikasi header
+ * GET  /api/v1/dashboard         ringkasan beranda data asli
+ * GET  /api/v1/members           daftar anggota (admin/petugas/guru)
+ * GET  /api/v1/classes           daftar kelas untuk filter
+ * PATCH /api/v1/members/:id/role tetapkan/lepas petugas (admin)
+ * GET  /api/v1/admin/sync        status konfigurasi + riwayat (admin)
+ * POST /api/v1/admin/sync/simulasi  dry-run, laporan langsung
+ * POST /api/v1/admin/sync        terapkan di latar belakang (202)
+ */
+
+import { Elysia } from 'elysia'
+import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
+import { AppsCache, centralSubOf, fetchUserApps } from '../apps/app-switcher.js'
+import type { Role } from '../auth/gezylogin.js'
+import type { SessionService } from '../auth/sessions.js'
+import type { GezyLoginConfig } from '../config.js'
+import type { DbPool } from '../db/pool.js'
+import {
+	directoryConfigured,
+	type FetchFn,
+	SYNC_NOT_CONFIGURED_HINT,
+} from '../directory/client.js'
+import {
+	failStaleRuns,
+	listSyncRuns,
+	runSync,
+	startSync,
+} from '../directory/sync.js'
+import type { SchoolNameService } from '../school/school-name.js'
+import { ConflictError, NotFoundError, ValidationError } from './errors.js'
+import { requireRole, resolvePrincipal } from './principal.js'
+
+export interface ApiDeps {
+	readonly sessions: SessionService
+	readonly config: GezyLoginConfig
+	readonly schoolName: SchoolNameService
+	readonly fetchFn?: FetchFn
+}
+
+const MEMBER_READERS: readonly Role[] = ['admin', 'petugas', 'guru']
+
+function intParam(value: unknown, fallback: number, max: number): number {
+	const n = Number(value)
+	if (!Number.isInteger(n) || n < 1) return fallback
+	return Math.min(n, max)
+}
+
+function likePattern(search: string): string {
+	return `%${search.replace(/[%_\\]/g, '\\$&')}%`
+}
+
+interface MemberRow extends RowDataPacket {
+	id: number
+	full_name: string
+	username: string | null
+	phone: string | null
+	role: Role
+	central_role: string | null
+	role_override: number
+	status: string
+	class_id: number | null
+	class_name: string | null
+}
+
+export function createApiApp(pool: DbPool, deps: ApiDeps) {
+	const appsCache = new AppsCache()
+	const configured = directoryConfigured(deps.config)
+	const refreshSchoolName = (token: string, write: boolean) =>
+		deps.schoolName.refreshWithToken(token, write)
+	const syncNotConfigured = {
+		error: { code: 'SYNC_NOT_CONFIGURED', message: SYNC_NOT_CONFIGURED_HINT },
+	}
+
+	return new Elysia()
+		.get('/api/v1/school', async ({ request }) => {
+			await resolvePrincipal(pool, deps.sessions, request)
+			return deps.schoolName.current()
+		})
+		.get('/api/v1/apps', async ({ request }) => {
+			const principal = await resolvePrincipal(pool, deps.sessions, request)
+			const sub = centralSubOf({
+				centralUserId: principal.centralUserId,
+				idpSubject: principal.idpSubject,
+			})
+			const result = await fetchUserApps(
+				deps.config,
+				sub,
+				deps.fetchFn,
+				appsCache,
+			)
+			if (result.schoolName !== null || result.schoolFooterText !== null) {
+				await deps.schoolName.storeProfile({
+					name: result.schoolName,
+					footerText: result.schoolFooterText,
+				})
+			}
+			return result
+		})
+		.get('/api/v1/dashboard', async ({ request }) => {
+			await resolvePrincipal(pool, deps.sessions, request)
+			const [roleRows] = await pool.query<
+				(RowDataPacket & { role: Role; total: number })[]
+			>(
+				"SELECT role, COUNT(*) AS total FROM users WHERE status = 'active' GROUP BY role",
+			)
+			const members: Record<Role, number> = {
+				admin: 0,
+				petugas: 0,
+				guru: 0,
+				murid: 0,
+			}
+			for (const row of roleRows) members[row.role] = Number(row.total)
+			const [classRows] = await pool.query<
+				(RowDataPacket & { total: number })[]
+			>(
+				`SELECT COUNT(*) AS total FROM classes
+				 WHERE term_id = (SELECT MAX(id) FROM terms)`,
+			)
+			const [enrolRows] = await pool.query<
+				(RowDataPacket & { total: number })[]
+			>("SELECT COUNT(*) AS total FROM enrollments WHERE status = 'active'")
+			await failStaleRuns(pool)
+			const runs = await listSyncRuns(pool, 1)
+			return {
+				members,
+				classes: Number(classRows[0]?.total ?? 0),
+				activeEnrollments: Number(enrolRows[0]?.total ?? 0),
+				syncConfigured: configured,
+				lastSync: runs[0] ?? null,
+			}
+		})
+		.get('/api/v1/classes', async ({ request }) => {
+			const principal = await resolvePrincipal(pool, deps.sessions, request)
+			requireRole(
+				principal,
+				MEMBER_READERS,
+				'Daftar kelas khusus admin, petugas, dan guru',
+			)
+			const [rows] = await pool.query<
+				(RowDataPacket & {
+					id: number
+					name: string
+					grade_level: number
+					homeroom_name: string | null
+					students: number
+				})[]
+			>(
+				`SELECT c.id, c.name, c.grade_level,
+				        w.full_name AS homeroom_name,
+				        COUNT(e.id) AS students
+				 FROM classes c
+				 LEFT JOIN users w ON w.id = c.homeroom_teacher_id
+				 LEFT JOIN enrollments e
+				   ON e.class_id = c.id AND e.status = 'active'
+				 WHERE c.term_id = (SELECT MAX(id) FROM terms)
+				 GROUP BY c.id, c.name, c.grade_level, w.full_name
+				 ORDER BY c.grade_level, c.name`,
+			)
+			return {
+				classes: rows.map((r) => ({
+					id: r.id,
+					name: r.name,
+					gradeLevel: Number(r.grade_level),
+					homeroomTeacher: r.homeroom_name,
+					students: Number(r.students),
+				})),
+			}
+		})
+		.get('/api/v1/members', async ({ request, query }) => {
+			const principal = await resolvePrincipal(pool, deps.sessions, request)
+			requireRole(
+				principal,
+				MEMBER_READERS,
+				'Daftar anggota khusus admin, petugas, dan guru',
+			)
+			const page = intParam(query.page, 1, 100000)
+			const pageSize = intParam(query.pageSize, 25, 100)
+			const where: string[] = []
+			const params: unknown[] = []
+			const search = typeof query.search === 'string' ? query.search.trim() : ''
+			if (search !== '') {
+				where.push('(u.full_name LIKE ? OR u.username LIKE ?)')
+				params.push(likePattern(search), likePattern(search))
+			}
+			const role = typeof query.role === 'string' ? query.role : ''
+			if (role !== '') {
+				if (!['admin', 'petugas', 'guru', 'murid'].includes(role)) {
+					throw new ValidationError(`Peran tidak dikenal: ${role}`)
+				}
+				where.push('u.role = ?')
+				params.push(role)
+			}
+			const status = typeof query.status === 'string' ? query.status : ''
+			if (status !== '') {
+				if (status !== 'active' && status !== 'deactivated') {
+					throw new ValidationError(`Status tidak dikenal: ${status}`)
+				}
+				where.push('u.status = ?')
+				params.push(status)
+			}
+			const classId = Number(query.classId)
+			if (Number.isInteger(classId) && classId > 0) {
+				where.push('e.class_id = ?')
+				params.push(classId)
+			}
+			const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''
+			const fromSql = `FROM users u
+				LEFT JOIN enrollments e
+				  ON e.student_id = u.id AND e.status = 'active'
+				LEFT JOIN classes c ON c.id = e.class_id`
+			const [countRows] = await pool.query<
+				(RowDataPacket & { total: number })[]
+			>(`SELECT COUNT(*) AS total ${fromSql} ${whereSql}`, params)
+			const total = Number(countRows[0]?.total ?? 0)
+			const [rows] = await pool.query<MemberRow[]>(
+				`SELECT u.id, u.full_name, u.username, u.phone, u.role,
+				        u.central_role, u.role_override, u.status,
+				        e.class_id, c.name AS class_name
+				 ${fromSql} ${whereSql}
+				 ORDER BY u.full_name, u.id
+				 LIMIT ? OFFSET ?`,
+				[...params, pageSize, (page - 1) * pageSize],
+			)
+			return {
+				members: rows.map((r) => ({
+					id: r.id,
+					fullName: r.full_name,
+					username: r.username,
+					phone: r.phone,
+					role: r.role,
+					centralRole: r.central_role,
+					roleOverride: Number(r.role_override) === 1,
+					status: r.status,
+					classId: r.class_id,
+					className: r.class_name,
+				})),
+				page,
+				pageSize,
+				total,
+				totalPages: Math.max(1, Math.ceil(total / pageSize)),
+			}
+		})
+		.patch('/api/v1/members/:id/role', async ({ request, params, body }) => {
+			const principal = await resolvePrincipal(pool, deps.sessions, request)
+			requireRole(principal, ['admin'], 'Ubah peran khusus admin')
+			const id = Number(params.id)
+			if (!Number.isInteger(id) || id < 1) {
+				throw new ValidationError('Id anggota tidak sah')
+			}
+			const petugas =
+				typeof body === 'object' && body !== null && 'petugas' in body
+					? (body as { petugas: unknown }).petugas
+					: undefined
+			if (typeof petugas !== 'boolean') {
+				throw new ValidationError('Isi { "petugas": true|false }')
+			}
+			const [rows] = await pool.query<
+				(RowDataPacket & {
+					id: number
+					full_name: string
+					role: Role
+					central_role: string | null
+					role_override: number
+					status: string
+				})[]
+			>(
+				'SELECT id, full_name, role, central_role, role_override, status FROM users WHERE id = ?',
+				[id],
+			)
+			const user = rows[0]
+			if (user === undefined) throw new NotFoundError('Anggota tidak ditemukan')
+			if (petugas) {
+				if (user.role === 'admin') {
+					throw new ConflictError('Admin tidak bisa dijadikan petugas')
+				}
+				if (user.status !== 'active') {
+					throw new ConflictError(
+						'Anggota nonaktif tidak bisa dijadikan petugas',
+					)
+				}
+				await pool.query<ResultSetHeader>(
+					"UPDATE users SET role = 'petugas', role_override = 1 WHERE id = ?",
+					[id],
+				)
+				return {
+					id,
+					fullName: user.full_name,
+					role: 'petugas',
+					roleOverride: true,
+				}
+			}
+			if (Number(user.role_override) !== 1) {
+				throw new ConflictError('Anggota ini tidak punya peran lokal petugas')
+			}
+			if (user.central_role === null) {
+				throw new ConflictError(
+					'Peran pusat anggota ini belum diketahui; jalankan sinkronisasi dulu, lalu lepas peran petugasnya',
+				)
+			}
+			await pool.query<ResultSetHeader>(
+				'UPDATE users SET role = ?, role_override = 0 WHERE id = ?',
+				[user.central_role, id],
+			)
+			return {
+				id,
+				fullName: user.full_name,
+				role: user.central_role,
+				roleOverride: false,
+			}
+		})
+		.get('/api/v1/admin/sync', async ({ request }) => {
+			const principal = await resolvePrincipal(pool, deps.sessions, request)
+			requireRole(principal, ['admin'], 'Sinkronisasi data master khusus admin')
+			await failStaleRuns(pool)
+			return {
+				configured,
+				issuer: deps.config.issuer,
+				clientId: deps.config.clientId,
+				hint: configured ? null : SYNC_NOT_CONFIGURED_HINT,
+				runs: await listSyncRuns(pool, 10),
+			}
+		})
+		.post('/api/v1/admin/sync/simulasi', async ({ request, set }) => {
+			const principal = await resolvePrincipal(pool, deps.sessions, request)
+			requireRole(principal, ['admin'], 'Sinkronisasi data master khusus admin')
+			if (!configured) {
+				set.status = 409
+				return syncNotConfigured
+			}
+			const report = await runSync(pool, deps.config, {
+				mode: 'simulasi',
+				triggeredBy: { id: principal.id },
+				fetchFn: deps.fetchFn,
+				refreshSchoolName,
+			})
+			return { report }
+		})
+		.post('/api/v1/admin/sync', async ({ request, set }) => {
+			const principal = await resolvePrincipal(pool, deps.sessions, request)
+			requireRole(principal, ['admin'], 'Sinkronisasi data master khusus admin')
+			if (!configured) {
+				set.status = 409
+				return syncNotConfigured
+			}
+			const result = await startSync(pool, deps.config, {
+				mode: 'terapkan',
+				triggeredBy: { id: principal.id },
+				fetchFn: deps.fetchFn,
+				refreshSchoolName,
+			})
+			set.status = result.started ? 202 : 409
+			return result
+		})
+}

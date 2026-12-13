@@ -64,14 +64,15 @@ export async function upsertUserFromClaims(
 	if (existing === null) {
 		const [result] = await pool.query<ResultSetHeader>(
 			`INSERT INTO users
-				(idp_subject, central_user_id, full_name, username, school, role, status)
-			 VALUES (?, ?, ?, ?, ?, ?, 'active')`,
+				(idp_subject, central_user_id, full_name, username, school, role, central_role, status)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, 'active')`,
 			[
 				claims.sub,
 				centralId,
 				claims.name,
 				username,
 				claims.school ?? null,
+				centralRole,
 				centralRole,
 			],
 		)
@@ -83,7 +84,8 @@ export async function upsertUserFromClaims(
 	await pool.query(
 		`UPDATE users
 		 SET central_user_id = COALESCE(central_user_id, ?),
-		     full_name = ?, username = ?, school = ?, role = ?
+		     full_name = ?, username = ?, school = ?, role = ?,
+		     central_role = ?
 		 WHERE id = ?`,
 		[
 			centralId,
@@ -91,6 +93,7 @@ export async function upsertUserFromClaims(
 			username,
 			claims.school ?? null,
 			effectiveRole,
+			centralRole,
 			existing.id,
 		],
 	)
