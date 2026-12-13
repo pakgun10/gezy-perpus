@@ -1,0 +1,24 @@
+{
+	"dependencies": {
+		"elysia": "^1.4.0",
+		"mysql2": "^3.14.0"
+	},
+	"description": "Gezy-Perpus — aplikasi perpustakaan sekolah (Bun + Elysia + MariaDB)",
+	"devDependencies": {
+		"@biomejs/biome": "^2.0.0",
+		"bun-types": "latest",
+		"typescript": "^5.9.0"
+	},
+	"name": "gezy-perpus",
+	"private": true,
+	"scripts": {
+		"dev": "bun run --watch src/index.ts",
+		"lint": "biome check .",
+		"migrate": "bun run src/db/migrate.ts",
+		"start": "bun run src/index.ts",
+		"test": "bun test",
+		"typecheck": "tsc --noEmit"
+	},
+	"type": "module",
+	"version": "0.1.0"
+}

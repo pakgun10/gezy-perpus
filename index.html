@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f6f7fb">
+<title>Gezy-Perpus — Perpustakaan Sekolah</title>
+<style>
+:root{color-scheme:light;--canvas:#f6f7fb;--surface:#fff;--ink:#20233d;--muted:#565a73;--line:#e8eaf1;--primary:#6257ce;--primary-deep:#6257ce;--primary-soft:#f0efff;--focus:#8177ee;--radius:16px;--shadow:0 8px 28px #272a4810;font:16px/1.5 system-ui,sans-serif}
+[data-theme="dark"]{color-scheme:dark;--canvas:#13141f;--surface:#1e2030;--ink:#eceef7;--muted:#b6bad2;--line:#33364e;--primary:#9d94f2;--primary-deep:#6a5fe0;--primary-soft:#2b2a4f;--focus:#a49cf5;--shadow:0 8px 28px #00000066}
+*{box-sizing:border-box}body{margin:0;background:var(--canvas);color:var(--ink)}
+button{font:inherit;cursor:pointer}button:focus-visible,a:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.sidebar{position:fixed;inset:0 auto 0 0;width:264px;background:var(--surface);border-right:1px solid var(--line);padding:22px 16px;display:flex;flex-direction:column;z-index:5}
+.brand{display:flex;align-items:center;gap:10px;padding:0 8px 20px;font-weight:800;font-size:22px;letter-spacing:-.8px}
+.brand-mark{display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--primary-deep);color:#fff}
+.brand em{font-style:normal;color:var(--primary)}
+.school{border:1px solid var(--line);padding:11px;border-radius:12px;margin-bottom:24px}
+.school strong,.school small{display:block}.school small{color:var(--muted);font-size:13px}
+.nav-label{font-size:13px;letter-spacing:1.1px;color:var(--muted);font-weight:700;padding:0 10px;margin:0 0 7px}
+.nav{display:grid;gap:4px}
+.nav button{display:flex;align-items:center;gap:11px;width:100%;padding:11px 12px;border:0;border-radius:10px;text-align:left;background:transparent;color:var(--muted);font-weight:600;font-size:15px}
+.nav button[aria-current=page]{background:var(--primary-soft);color:var(--primary)}
+.profile{margin-top:auto;border-top:1px solid var(--line);padding-top:15px;font-size:14px;color:var(--muted)}
+.workspace{margin-left:264px;min-height:100vh;display:flex;flex-direction:column}
+.topbar{height:70px;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 34px;position:sticky;top:0;z-index:3}
+.crumb{font-size:15px;color:var(--muted)}.crumb strong{color:var(--ink)}
+.top-actions{display:flex;align-items:center;gap:12px}
+.icon-btn{position:relative;display:inline-grid;place-items:center;width:38px;height:38px;border:1px solid var(--line);background:var(--surface);border-radius:10px;color:var(--muted);font-size:18px}
+.apps-panel{position:absolute;top:64px;right:16px;width:min(320px,calc(100vw - 24px));background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);z-index:15;padding:14px}
+.apps-panel h2{font-size:16px;margin:0 0 10px}
+.apps-panel a{display:block;padding:10px 12px;border:1px solid var(--line);border-radius:10px;color:var(--ink);text-decoration:none;font-weight:600}
+.apps-panel p{color:var(--muted);font-size:13px;margin:10px 0 0}
+.btn{border:1px solid transparent;border-radius:10px;padding:10px 14px;font-weight:700;font-size:15px;text-decoration:none;display:inline-block}
+.btn-primary{background:var(--primary-deep);color:#fff}
+.btn-secondary{background:var(--surface);border-color:var(--line);color:var(--ink)}
+main{max-width:1440px;width:100%;margin:0 auto;padding:30px 34px 28px;flex:1}
+.eyebrow{font-size:13px;font-weight:700;letter-spacing:1.15px;text-transform:uppercase;color:var(--primary);margin:0 0 6px}
+h1{font-size:28px;margin:0 0 6px}.sub{color:var(--muted);margin:0 0 22px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px}
+.badge{display:inline-flex;border-radius:20px;padding:4px 8px;font-size:13px;font-weight:700;background:var(--primary-soft);color:var(--primary)}
+.footer{text-align:center;color:var(--muted);font-size:13px;padding:22px 16px;border-top:1px solid var(--line);background:var(--surface)}
+.footer div{line-height:1.6}
+.bottom-nav{display:none}
+@media(max-width:800px){
+.sidebar{display:none}.workspace{margin:0}.topbar{height:62px;padding:0 15px}.crumb{display:none}
+main{padding:22px 16px 96px}
+.bottom-nav{display:flex;position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--line);z-index:10;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+.bottom-nav button{flex:1;border:0;background:transparent;color:var(--muted);font-size:11px;font-weight:600;display:grid;place-items:center;gap:2px;padding:6px 2px;border-radius:10px}
+.bottom-nav button span{font-size:19px;line-height:1}
+.bottom-nav button[aria-current=page]{background:var(--primary-soft);color:var(--primary)}
+.footer{margin-bottom:64px}
+}
+</style>
+</head>
+<body>
+<aside class="sidebar">
+  <div class="brand"><span class="brand-mark">▦</span>Gezy<em>Perpus</em></div>
+  <div class="school"><strong id="school-name">SMPN 1 Punggur</strong><small>Perpustakaan Sekolah</small></div>
+  <p class="nav-label">MENU</p>
+  <nav class="nav" id="side-nav"></nav>
+  <div class="profile" id="profile">Belum masuk</div>
+</aside>
+<div class="workspace">
+  <header class="topbar">
+    <div class="crumb"><strong id="school-crumb">SMPN 1 Punggur</strong> · Gezy-Perpus</div>
+    <div class="top-actions">
+      <button class="icon-btn" id="theme-btn" aria-label="Ganti tema terang/gelap">◐</button>
+      <button class="icon-btn" id="apps-btn" aria-label="Aplikasi" aria-haspopup="true" aria-expanded="false">▦</button>
+      <a class="btn btn-primary" id="login-btn" href="/auth/sso/start">Masuk dengan GezyLogin</a>
+      <button class="btn btn-secondary" id="logout-btn" hidden>Keluar</button>
+    </div>
+  </header>
+  <div class="apps-panel" id="apps-panel" hidden>
+    <h2>Aplikasi</h2>
+    <a href="https://sso.pakgun.web.id/portal">Portal GezyLogin</a>
+    <p>Pengalih aplikasi dari Directory menyusul di 0.2.0; untuk sekarang tautan Portal saja.</p>
+  </div>
+  <main>
+    <p class="eyebrow" id="page-eyebrow">Beranda</p>
+    <h1 id="page-title">Perpustakaan Sekolah</h1>
+    <p class="sub" id="page-sub">Katalog, sirkulasi, dan anggota dalam satu tempat.</p>
+    <section class="panel">
+      <span class="badge">Fondasi 0.1.0</span>
+      <p id="page-body">Halaman ini placeholder berlabel. Fitur katalog, sirkulasi, anggota, dan laporan dibangun bertahap sesuai rencana; data contoh tidak ditampilkan sebagai data asli.</p>
+    </section>
+  </main>
+  <footer class="footer">
+    <div id="footer-text">© 2026 GezyTech App · Dikembangkan oleh PakGun</div>
+    <div>Versi 0.1.0</div>
+  </footer>
+</div>
+<nav class="bottom-nav" id="bottom-nav" aria-label="Navigasi bawah"></nav>
+<script>
+const MENUS = [
+  ['Beranda', '⌂', 'Perpustakaan Sekolah', 'Katalog, sirkulasi, dan anggota dalam satu tempat.'],
+  ['Katalog', '▤', 'Katalog Buku', 'Pencarian dan koleksi buku perpustakaan.'],
+  ['Sirkulasi', '⇄', 'Sirkulasi', 'Pinjam, kembali, perpanjang, dan denda.'],
+  ['Anggota', '☺', 'Anggota', 'Murid dan guru hasil sinkronisasi Directory.'],
+  ['Laporan', '▥', 'Laporan', 'Pinjaman aktif, terlambat, dan buku populer.'],
+  ['Pengaturan', '⚙', 'Pengaturan', 'Aturan sirkulasi dan sinkronisasi data master.'],
+]
+let current = 0
+function renderNav() {
+  const html = MENUS.map((m, i) =>
+    `<button data-i="${i}" ${i === current ? 'aria-current="page"' : ''}><span aria-hidden="true">${m[1]}</span>${m[0]}</button>`).join('')
+  document.getElementById('side-nav').innerHTML = html
+  document.getElementById('bottom-nav').innerHTML = html
+  document.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', () => {
+    current = Number(b.dataset.i)
+    const m = MENUS[current]
+    document.getElementById('page-eyebrow').textContent = m[0]
+    document.getElementById('page-title').textContent = m[2]
+    document.getElementById('page-sub').textContent = m[3]
+    renderNav()
+  }))
+}
+renderNav()
+const appsBtn = document.getElementById('apps-btn')
+const appsPanel = document.getElementById('apps-panel')
+appsBtn.addEventListener('click', () => {
+  const open = appsPanel.hidden
+  appsPanel.hidden = !open
+  appsBtn.setAttribute('aria-expanded', String(open))
+})
+document.addEventListener('click', (e) => {
+  if (!appsPanel.hidden && !appsPanel.contains(e.target) && e.target !== appsBtn) {
+    appsPanel.hidden = true
+    appsBtn.setAttribute('aria-expanded', 'false')
+  }
+})
+const savedTheme = localStorage.getItem('gezyperpus_theme')
+if (savedTheme) document.documentElement.dataset.theme = savedTheme
+document.getElementById('theme-btn').addEventListener('click', () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'
+  document.documentElement.dataset.theme = next
+  localStorage.setItem('gezyperpus_theme', next)
+})
+fetch('/auth/me').then(async (res) => {
+  if (!res.ok) return
+  const me = await res.json()
+  document.getElementById('profile').textContent = `${me.fullName} · ${me.role}`
+  document.getElementById('login-btn').hidden = true
+  document.getElementById('logout-btn').hidden = false
+  if (me.school) {
+    document.getElementById('school-name').textContent = me.school
+    document.getElementById('school-crumb').textContent = me.school
+  }
+}).catch(() => {})
+document.getElementById('logout-btn').addEventListener('click', async () => {
+  await fetch('/auth/logout', { method: 'POST' }).catch(() => {})
+  location.reload()
+})
+</script>
+</body>
+</html>
