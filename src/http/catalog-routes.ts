@@ -143,7 +143,7 @@ const BOOK_SELECT = `SELECT b.id, b.title, b.author, b.publisher, b.year,
 		t.name AS collection_type_name, b.shelf_location,
 		b.description, b.cover_url,
 		COUNT(cp.id) AS total_copies,
-		SUM(CASE WHEN cp.status = 'tersedia' AND cp.condition = 'baik'
+		SUM(CASE WHEN cp.status = 'tersedia' AND cp.\`condition\` = 'baik'
 			THEN 1 ELSE 0 END) AS available_copies
 	FROM books b
 	JOIN collection_types t ON t.id = b.collection_type_id

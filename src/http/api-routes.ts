@@ -135,7 +135,7 @@ export function createApiApp(pool: DbPool, deps: ApiDeps) {
 			>(
 				`SELECT (SELECT COUNT(*) FROM books) AS titles,
 					COUNT(cp.id) AS copies,
-					SUM(CASE WHEN cp.status = 'tersedia' AND cp.condition = 'baik'
+					SUM(CASE WHEN cp.status = 'tersedia' AND cp.\`condition\` = 'baik'
 						THEN 1 ELSE 0 END) AS available
 				 FROM copies cp`,
 			)

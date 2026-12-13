@@ -94,9 +94,8 @@ CREATE TABLE IF NOT EXISTS reservations (
 		ON DELETE RESTRICT ON UPDATE CASCADE,
 	CONSTRAINT fk_reservations_ready_copy
 		FOREIGN KEY (ready_copy_id) REFERENCES copies (id)
-		ON DELETE RESTRICT ON UPDATE CASCADE,
-	CONSTRAINT chk_reservations_ready CHECK (
-		(status = 'siap' AND ready_copy_id IS NOT NULL)
-		OR status <> 'siap'
-	)
+		ON DELETE RESTRICT ON UPDATE CASCADE
+	-- Tanpa CHECK atas ready_copy_id: MariaDB menolak CHECK yang
+	-- merujuk kolom FK (MDEV-25437). Aturan 'siap wajib ada
+	-- ready_copy_id' dijaga logika layanan dalam transaksi.
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -310,7 +310,7 @@ export function bookSearchWhere(search: BookSearch): {
 		params.push(search.collectionTypeId)
 	}
 	const availableExists = `EXISTS (SELECT 1 FROM copies cp
-		WHERE cp.book_id = b.id AND cp.status = 'tersedia' AND cp.condition = 'baik')`
+		WHERE cp.book_id = b.id AND cp.status = 'tersedia' AND cp.\`condition\` = 'baik')`
 	if (search.availability === 'tersedia') where.push(availableExists)
 	if (search.availability === 'habis') where.push(`NOT ${availableExists}`)
 	return {

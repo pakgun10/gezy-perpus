@@ -87,7 +87,7 @@ CREATE TABLE IF NOT EXISTS copies (
 	id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
 	book_id BIGINT UNSIGNED NOT NULL,
 	barcode VARCHAR(64) NOT NULL,
-	condition ENUM('baik', 'rusak', 'hilang') NOT NULL DEFAULT 'baik',
+	`condition` ENUM('baik', 'rusak', 'hilang') NOT NULL DEFAULT 'baik',
 	status ENUM('tersedia', 'dipinjam', 'direservasi') NOT NULL DEFAULT 'tersedia',
 	acquired_at DATE NULL,
 	notes VARCHAR(255) NULL,
