@@ -10,6 +10,42 @@ Peran: `admin`, `petugas`, `guru`, `murid`.
 Rencana lengkap: `docs/RENCANA.md` (disetujui owner 2026-12-13).
 Deploy: `docs/DEPLOY.md`.
 
+## Status 0.4.0 — sirkulasi
+
+0.4.0 menambahkan sirkulasi di atas katalog 0.3.0:
+
+- Migrasi `004_circulation.sql`: `loans` (eksemplar, anggota,
+  jatuh tempo, snapshot denda/hari saat dipinjam, denda tercatat
+  permanen saat kembali, lunas/dibebaskan dicatat siapa+kapan+
+  catatan) dan `reservations` (antrean per judul:
+  menunggu → siap ditahan 2 hari → selesai/batal).
+- Transaksi MariaDB sungguhan: baris eksemplar (dan anggota)
+  dikunci `SELECT ... FOR UPDATE`, status eksemplar berubah
+  atomik dengan pinjaman — satu eksemplar tidak bisa dipinjam
+  dua orang. Kuota dihitung per jenis koleksi (15 Paket + 2 Umum
+  bersamaan sah). Jatuh tempo akhir hari kalender Asia/Jakarta;
+  Paket mengikuti akhir term aktif hasil sinkronisasi. Denda =
+  hari terlambat kalender Jakarta × snapshot (Rp0 tetap Rp0).
+  Perpanjangan ditolak bila melewati batas jenis, sudah
+  terlambat, atau ada antrean reservasi. Anggota nonaktif tidak
+  bisa pinjam baru; denda belum lunas hanya peringatan petugas,
+  tidak mengunci pinjaman.
+- API: pinjam/kembali/perpanjang (barcode atau id), denda
+  lunas/bebaskan beralasan, daftar pinjaman filter
+  status/terlambat/denda/anggota/kelas + cari + paginasi,
+  pinjaman + reservasi saya, cari anggota transaksi dengan
+  kuota per jenis dan total denda. Transaksi khusus
+  admin/petugas; anggota melihat miliknya sendiri.
+- UI Sirkulasi asli: layar petugas pinjam (cari anggota, kuota,
+  peringatan denda), kembali/perpanjang barcode dengan denda +
+  tombol lunas/bebaskan, daftar pinjaman, antrean reservasi;
+  murid/guru Pinjaman Saya + Reservasi Saya; tombol Reservasi
+  di detail katalog saat eksemplar habis; Beranda ringkasan
+  sirkulasi (dipinjam, terlambat, jatuh tempo 3 hari, reservasi
+  siap — global untuk petugas, milik sendiri untuk peran lain).
+- Tes unit tanpa MariaDB: jatuh tempo umum/paket, kuota per
+  jenis, denda snapshot, perpanjangan, antrean, otorisasi peran.
+
 ## Status 0.3.0 — katalog
 
 0.1.0 (fondasi: SSO PKCE, sesi terenkripsi, shell UI) sudah live
@@ -88,8 +124,9 @@ Belum terverifikasi live: sinkronisasi Directory, nama sekolah
 pusat, dan pengalih aplikasi menunggu klien `perpus` dijadikan
 confidential + secret diisi (urutan di `docs/DEPLOY.md` — deploy
 0.2.0 dulu, jangan dibalik) dan migrasi 002 dijalankan di VPS.
-Katalog 0.3.0 menunggu deploy + migrasi 003 di VPS (seed jenis
-Umum/Paket ikut migrasi).
+Katalog 0.3.0 dan sirkulasi 0.4.0 menunggu deploy + migrasi
+003/004 di VPS; transaksi sirkulasi belum diuji terhadap
+MariaDB sungguhan (tes unit tanpa DB).
 
 ## Menjalankan
 

@@ -66,7 +66,7 @@ sudo systemctl enable --now gezyperpus
 curl -s http://127.0.0.1:3026/health
 ```
 
-Harus menjawab `{"status":"ok","db":"ok","version":"0.3.0"}`.
+Harus menjawab `{"status":"ok","db":"ok","version":"0.4.0"}`.
 
 ## 5. Nginx
 
@@ -163,6 +163,25 @@ menimpa aturan yang sudah diubah). Katalog mulai dari nol:
 petugas/admin menambah buku manual atau impor CSV dari menu
 Katalog (Simulasi dulu, baru Terapkan), dan mengatur jenis
 koleksi/kategori di Pengaturan.
+
+## 9. Update ke 0.4.0 (sirkulasi)
+
+```bash
+cd /srv/gezyperpus
+git pull
+bun install --frozen-lockfile
+bun run migrate
+sudo systemctl restart gezyperpus
+curl -s https://perpus.pakgun.web.id/health
+```
+
+`/health` harus menjawab versi `0.4.0`. Migrasi 004 membuat
+tabel `loans` + `reservations`. Sirkulasi butuh anggota hasil
+sinkronisasi Directory (pinjaman Paket jatuh tempo akhir term
+aktif dari tabel `terms`) dan eksemplar berbarcode dari katalog.
+Uji alur meja petugas: cari anggota (nama/NIS/NIP), pinjamkan
+barcode, kembalikan, perpanjang, dan reservasi dari Katalog
+saat eksemplar habis.
 
 ## Update berikutnya
 

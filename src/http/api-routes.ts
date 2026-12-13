@@ -32,6 +32,7 @@ import {
 } from '../directory/sync.js'
 import type { SchoolNameService } from '../school/school-name.js'
 import { createCatalogApp } from './catalog-routes.js'
+import { createCirculationApp } from './circulation-routes.js'
 import { ConflictError, NotFoundError, ValidationError } from './errors.js'
 import { requireRole, resolvePrincipal } from './principal.js'
 
@@ -102,7 +103,7 @@ export function createApiApp(pool: DbPool, deps: ApiDeps) {
 			return result
 		})
 		.get('/api/v1/dashboard', async ({ request }) => {
-			await resolvePrincipal(pool, deps.sessions, request)
+			const principal = await resolvePrincipal(pool, deps.sessions, request)
 			const [roleRows] = await pool.query<
 				(RowDataPacket & { role: Role; total: number })[]
 			>(
@@ -137,9 +138,43 @@ export function createApiApp(pool: DbPool, deps: ApiDeps) {
 						THEN 1 ELSE 0 END) AS available
 				 FROM copies cp`,
 			)
+			// Ringkasan sirkulasi: petugas/admin global, peran lain
+			// hanya pinjaman/reservasi sendiri.
+			const isStaff = principal.role === 'admin' || principal.role === 'petugas'
+			const loanScope = isStaff ? '' : 'AND member_id = ?'
+			const loanParams = isStaff ? [] : [principal.id]
+			const [circRows] = await pool.query<
+				(RowDataPacket & {
+					active: number
+					overdue: number
+					due_soon: number
+					ready: number
+				})[]
+			>(
+				`SELECT
+					(SELECT COUNT(*) FROM loans
+					 WHERE status = 'aktif' ${loanScope}) AS active,
+					(SELECT COUNT(*) FROM loans
+					 WHERE status = 'aktif' AND due_at < NOW()
+					 ${loanScope}) AS overdue,
+					(SELECT COUNT(*) FROM loans
+					 WHERE status = 'aktif' AND due_at >= NOW()
+					   AND due_at <= NOW() + INTERVAL 3 DAY
+					 ${loanScope}) AS due_soon,
+					(SELECT COUNT(*) FROM reservations
+					 WHERE status = 'siap' ${loanScope}) AS ready`,
+				[...loanParams, ...loanParams, ...loanParams, ...loanParams],
+			)
 			await failStaleRuns(pool)
 			const runs = await listSyncRuns(pool, 1)
 			return {
+				circulation: {
+					active: Number(circRows[0]?.active ?? 0),
+					overdue: Number(circRows[0]?.overdue ?? 0),
+					dueSoon: Number(circRows[0]?.due_soon ?? 0),
+					readyReservations: Number(circRows[0]?.ready ?? 0),
+					scope: isStaff ? 'semua' : 'saya',
+				},
 				catalog: {
 					titles: Number(catalogRows[0]?.titles ?? 0),
 					copies: Number(catalogRows[0]?.copies ?? 0),
@@ -375,4 +410,5 @@ export function createApiApp(pool: DbPool, deps: ApiDeps) {
 			return result
 		})
 		.use(createCatalogApp(pool, deps.sessions))
+		.use(createCirculationApp(pool, deps.sessions))
 }

@@ -120,7 +120,7 @@ main{padding:22px 16px 96px}
   </main>
   <footer class="footer">
     <div id="footer-text">© 2026 GezyTech App · Dikembangkan oleh PakGun</div>
-    <div>Versi 0.3.0</div>
+    <div>Versi 0.4.0</div>
   </footer>
 </div>
 <nav class="bottom-nav" id="bottom-nav" aria-label="Navigasi bawah"></nav>
@@ -173,18 +173,19 @@ function showPage(id) {
   renderNav()
   if (id === 'beranda') renderBeranda()
   else if (id === 'katalog') renderKatalog()
+  else if (id === 'sirkulasi') renderSirkulasi()
   else if (id === 'anggota') renderAnggota()
   else if (id === 'pengaturan') renderPengaturan()
   else renderPlaceholder(id)
 }
 function renderPlaceholder(id) {
-  const versi = { sirkulasi: '0.4.0', laporan: '0.5.0' }[id] || ''
+  const versi = { laporan: '0.5.0' }[id] || ''
   content.innerHTML = `<section class="panel"><span class="badge">Menyusul ${versi}</span>
     <p>Halaman ini placeholder berlabel. Fiturnya dibangun bertahap sesuai rencana; data contoh tidak ditampilkan sebagai data asli.</p></section>`
 }
 async function renderBeranda() {
   if (!me) {
-    content.innerHTML = `<section class="panel"><span class="badge">Gezy-Perpus 0.3.0</span>
+    content.innerHTML = `<section class="panel"><span class="badge">Gezy-Perpus 0.4.0</span>
       <p>Masuk dengan GezyLogin untuk melihat ringkasan anggota dan status sinkronisasi.</p>
       <p><a class="btn btn-primary" href="/auth/sso/start">Masuk dengan GezyLogin</a></p></section>`
     return
@@ -209,6 +210,12 @@ async function renderBeranda() {
         <div class="card"><div class="num">${d.catalog?.titles ?? 0}</div><div class="lbl">Judul buku</div></div>
         <div class="card"><div class="num">${d.catalog?.copies ?? 0}</div><div class="lbl">Eksemplar</div></div>
         <div class="card"><div class="num">${d.catalog?.available ?? 0}</div><div class="lbl">Tersedia dipinjam</div></div>
+      </div>
+      <div class="cards">
+        <div class="card"><div class="num">${d.circulation?.active ?? 0}</div><div class="lbl">${d.circulation?.scope === 'saya' ? 'Pinjaman saya aktif' : 'Sedang dipinjam'}</div></div>
+        <div class="card"><div class="num">${d.circulation?.overdue ?? 0}</div><div class="lbl">Terlambat</div></div>
+        <div class="card"><div class="num">${d.circulation?.dueSoon ?? 0}</div><div class="lbl">Jatuh tempo 3 hari</div></div>
+        <div class="card"><div class="num">${d.circulation?.readyReservations ?? 0}</div><div class="lbl">Reservasi siap diambil</div></div>
       </div>
       <section class="panel"><h2>Sinkronisasi Directory</h2>
         <p>${d.syncConfigured
@@ -459,6 +466,9 @@ async function renderBookDetail(id) {
       <p><span class="badge">${esc(book.collectionTypeName)}</span> <span class="muted small">${esc(rule)}</span></p>
       ${book.description ? `<p>${esc(book.description)}</p>` : ''}
       <p><strong>${book.availableCopies} tersedia</strong> dari ${book.totalCopies} eksemplar${book.shelfLocation ? ` · rak ${esc(book.shelfLocation)}` : ''}</p>
+      ${book.availableCopies === 0 && book.totalCopies > 0 ? `<p><button class="btn btn-primary btn-small" id="reserve-book">Reservasi buku ini</button>
+      <span class="muted small">Semua eksemplar sedang dipinjam; Anda masuk antrean dan eksemplar berikutnya ditahan 2 hari untuk Anda.</span></p>
+      <p id="reserve-msg"></p>` : ''}
       <div class="table-wrap"><table>
         <thead><tr><th>Barcode</th><th>Kondisi</th><th>Status</th><th>Diperoleh</th><th>Catatan</th><th></th></tr></thead>
         <tbody>${rows || '<tr><td colspan="6" class="muted">Belum ada eksemplar.</td></tr>'}</tbody>
@@ -479,6 +489,20 @@ async function renderBookDetail(id) {
       </div></form>` : ''}
     </section>`
     box.scrollIntoView({ behavior: 'smooth' })
+    document.getElementById('reserve-book')?.addEventListener('click', async (e) => {
+      e.target.disabled = true
+      try {
+        const { reservation } = await api('/api/v1/reservations', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ bookId: id }),
+        })
+        document.getElementById('reserve-msg').innerHTML =
+          `<span class="ok">Reservasi tercatat. Posisi antrean Anda: ${reservation.queuePosition ?? '-'}.</span>`
+      } catch (err) {
+        document.getElementById('reserve-msg').innerHTML = `<span class="err">${esc(err.message)}</span>`
+        e.target.disabled = false
+      }
+    })
     const printLabels = async (ids) => {
       if (ids.length === 0) {
         document.getElementById('copy-error').textContent = 'Centang eksemplar dulu.'
@@ -545,6 +569,348 @@ async function renderBookDetail(id) {
       }))
   } catch (e) {
     box.innerHTML = `<section class="panel"><p class="err">${esc(e.message)}</p></section>`
+  }
+}
+
+// --- Sirkulasi -------------------------------------------------------------
+const isStaff = () => me && ['admin', 'petugas'].includes(me.role)
+const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' }) : '—'
+let selectedMember = null
+const loanListState = { status: 'aktif', search: '', page: 1 }
+
+function fineText(loan) {
+  if (loan.status === 'aktif') {
+    return loan.overdueDays > 0
+      ? `<span class="err">terlambat ${loan.overdueDays} hari</span>`
+      : '<span class="ok">tepat waktu</span>'
+  }
+  if (!loan.fineAmount) return '<span class="muted">tanpa denda</span>'
+  if (loan.finePaidAt) return `<span class="ok">denda ${rupiah(loan.fineAmount)} lunas</span>`
+  if (loan.fineWaivedAt) return `<span class="muted">denda ${rupiah(loan.fineAmount)} dibebaskan${loan.fineWaiveNote ? `: ${esc(loan.fineWaiveNote)}` : ''}</span>`
+  return `<span class="err">denda ${rupiah(loan.fineAmount)} belum lunas</span>`
+}
+
+function loanRows(loans, withActions) {
+  return loans.map((l) => `<tr>
+    <td><strong>${esc(l.title)}</strong><br><span class="muted small">${esc(l.barcode)} · ${esc(l.collectionTypeName)}</span></td>
+    <td><strong>${esc(l.memberName)}</strong><br><span class="muted small">${esc(l.memberUsername ?? '—')}${l.className ? ` · ${esc(l.className)}` : ''}</span></td>
+    <td>${fmtDate(l.borrowedAt)}<br><span class="muted small">jatuh tempo ${fmtDate(l.dueAt)}${l.renewalsUsed ? ` · diperpanjang ${l.renewalsUsed}x` : ''}</span></td>
+    <td>${l.status === 'aktif' ? '<span class="badge">aktif</span>' : '<span class="badge badge-muted">kembali</span>'}<br>${fineText(l)}</td>
+    <td>${withActions ? `
+      ${l.status === 'aktif' ? `<button class="btn btn-secondary btn-small" data-loan-return="${l.id}">Kembali</button>
+      <button class="btn btn-secondary btn-small" data-loan-renew="${l.id}">Perpanjang</button>` : ''}
+      ${l.status === 'kembali' && l.fineAmount > 0 && !l.finePaidAt && !l.fineWaivedAt ? `
+      <button class="btn btn-primary btn-small" data-fine-pay="${l.id}">Denda lunas</button>
+      <button class="btn btn-secondary btn-small" data-fine-waive="${l.id}">Bebaskan</button>` : ''}` : ''}
+    </td></tr>`).join('')
+}
+
+function bindLoanActions(box, reload) {
+  const act = async (path, body) => {
+    try {
+      const d = await api(path, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body ?? {}),
+      })
+      reload(d)
+    } catch (e) {
+      const errBox = document.getElementById('s-error')
+      if (errBox) errBox.textContent = e.message
+      else alert(e.message)
+    }
+  }
+  box.querySelectorAll('[data-loan-return]').forEach((b) =>
+    b.addEventListener('click', () => act(`/api/v1/loans/${b.dataset.loanReturn}/return`)))
+  box.querySelectorAll('[data-loan-renew]').forEach((b) =>
+    b.addEventListener('click', () => act(`/api/v1/loans/${b.dataset.loanRenew}/renew`)))
+  box.querySelectorAll('[data-fine-pay]').forEach((b) =>
+    b.addEventListener('click', () => act(`/api/v1/loans/${b.dataset.finePay}/fine/pay`)))
+  box.querySelectorAll('[data-fine-waive]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const note = prompt('Alasan membebaskan denda (wajib, tercatat):')
+      if (note) act(`/api/v1/loans/${b.dataset.fineWaive}/fine/waive`, { note })
+    }))
+}
+
+async function renderSirkulasi() {
+  if (!me) {
+    content.innerHTML = `<section class="panel"><p>Masuk dengan GezyLogin untuk sirkulasi dan pinjaman Anda.</p>
+      <p><a class="btn btn-primary" href="/auth/sso/start">Masuk dengan GezyLogin</a></p></section>`
+    return
+  }
+  selectedMember = null
+  content.innerHTML = `
+    ${isStaff() ? `
+    <section class="panel">
+      <h2>Pinjam</h2>
+      <div class="controls">
+        <input type="search" id="s-member-search" placeholder="Cari anggota: nama atau NIS/NIP…">
+        <button class="btn btn-secondary btn-small" id="s-member-find">Cari anggota</button>
+      </div>
+      <div id="s-member-result"></div>
+      <form id="s-borrow-form"><div class="controls">
+        <input name="barcode" required placeholder="Pindai / ketik barcode eksemplar…" autocomplete="off">
+        <button class="btn btn-primary" type="submit">Pinjamkan</button>
+      </div></form>
+      <div id="s-borrow-msg"></div>
+    </section>
+    <section class="panel">
+      <h2>Kembali &amp; Perpanjang</h2>
+      <form id="s-return-form"><div class="controls">
+        <input name="barcode" required placeholder="Pindai / ketik barcode eksemplar…" autocomplete="off">
+        <button class="btn btn-primary" type="submit">Kembalikan</button>
+        <button class="btn btn-secondary" type="button" id="s-renew-btn">Perpanjang</button>
+      </div></form>
+      <div id="s-return-msg"></div>
+    </section>
+    <section class="panel">
+      <h2>Daftar Pinjaman</h2>
+      <div class="controls">
+        <select id="s-status">
+          <option value="aktif" ${loanListState.status === 'aktif' ? 'selected' : ''}>Aktif</option>
+          <option value="terlambat" ${loanListState.status === 'terlambat' ? 'selected' : ''}>Terlambat</option>
+          <option value="denda" ${loanListState.status === 'denda' ? 'selected' : ''}>Denda belum lunas</option>
+          <option value="kembali" ${loanListState.status === 'kembali' ? 'selected' : ''}>Sudah kembali</option>
+          <option value="" ${loanListState.status === '' ? 'selected' : ''}>Semua</option>
+        </select>
+        <input type="search" id="s-search" placeholder="Cari anggota, judul, barcode…" value="${esc(loanListState.search)}">
+      </div>
+      <div id="s-loans"><p class="muted">Memuat pinjaman…</p></div>
+    </section>
+    <section class="panel">
+      <h2>Antrean Reservasi</h2>
+      <div id="s-reservations"><p class="muted">Memuat reservasi…</p></div>
+    </section>` : `
+    <section class="panel">
+      <h2>Pinjaman Saya</h2>
+      <div id="s-my-loans"><p class="muted">Memuat pinjaman…</p></div>
+    </section>
+    <section class="panel">
+      <h2>Reservasi Saya</h2>
+      <div id="s-my-reservations"><p class="muted">Memuat reservasi…</p></div>
+      <p class="muted small">Reservasi dibuat dari halaman Katalog saat semua eksemplar buku sedang dipinjam.</p>
+    </section>`}
+    <p class="err" id="s-error"></p>`
+  if (isStaff()) {
+    document.getElementById('s-member-find').addEventListener('click', findMembers)
+    document.getElementById('s-member-search').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); findMembers() }
+    })
+    document.getElementById('s-borrow-form').addEventListener('submit', borrowSubmit)
+    document.getElementById('s-return-form').addEventListener('submit', (e) => {
+      e.preventDefault()
+      returnSubmit(e.target.barcode.value)
+    })
+    document.getElementById('s-renew-btn').addEventListener('click', () => {
+      const barcode = document.querySelector('#s-return-form input[name=barcode]').value
+      renewSubmit(barcode)
+    })
+    document.getElementById('s-status').addEventListener('change', (e) => {
+      loanListState.status = e.target.value; loanListState.page = 1; loadLoanList()
+    })
+    let timer = null
+    document.getElementById('s-search').addEventListener('input', (e) => {
+      clearTimeout(timer)
+      timer = setTimeout(() => { loanListState.search = e.target.value; loanListState.page = 1; loadLoanList() }, 300)
+    })
+    loadLoanList()
+    loadReservationQueue()
+  } else {
+    loadMyLoans()
+    loadMyReservations()
+  }
+}
+
+async function findMembers() {
+  const box = document.getElementById('s-member-result')
+  const search = document.getElementById('s-member-search').value.trim()
+  if (!search) { box.innerHTML = '<p class="err">Isi nama atau NIS/NIP dulu.</p>'; return }
+  box.innerHTML = '<p class="muted">Mencari…</p>'
+  try {
+    const { members } = await api(`/api/v1/circulation/members?search=${encodeURIComponent(search)}`)
+    if (members.length === 0) {
+      box.innerHTML = '<p class="err">Anggota tidak ditemukan. Pastikan sudah tersinkronisasi dari Directory.</p>'
+      return
+    }
+    box.innerHTML = members.map((m) => `
+      <div class="panel" style="margin-bottom:8px">
+        <strong>${esc(m.fullName)}</strong> <span class="muted small">${esc(m.username ?? '—')} · ${esc(m.role)}${m.className ? ` · ${esc(m.className)}` : ''} · ${m.status === 'active' ? 'aktif' : '<span class="err">nonaktif</span>'}</span><br>
+        <span class="small">${m.quotas.map((q) => `${esc(q.collectionTypeName)}: ${q.active}/${q.quota}`).join(' · ')}</span>
+        ${m.unpaidFineTotal > 0 ? `<br><span class="err small">Peringatan: ${m.unpaidFineCount} denda belum lunas senilai ${rupiah(m.unpaidFineTotal)} (pinjaman tetap dilayani).</span>` : ''}
+        <br><button class="btn btn-secondary btn-small" data-pick-member="${m.id}" data-member-name="${esc(m.fullName)}">Pilih anggota ini</button>
+      </div>`).join('')
+    box.querySelectorAll('[data-pick-member]').forEach((b) =>
+      b.addEventListener('click', () => {
+        selectedMember = { id: Number(b.dataset.pickMember), name: b.dataset.memberName }
+        box.innerHTML = `<p class="ok">Anggota terpilih: <strong>${esc(selectedMember.name)}</strong>. Pindai barcode eksemplar lalu Pinjamkan.</p>`
+        document.querySelector('#s-borrow-form input[name=barcode]').focus()
+      }))
+    if (members.length === 1) {
+      box.querySelector('[data-pick-member]')?.click()
+    }
+  } catch (e) {
+    box.innerHTML = `<p class="err">${esc(e.message)}</p>`
+  }
+}
+
+async function borrowSubmit(e) {
+  e.preventDefault()
+  const msg = document.getElementById('s-borrow-msg')
+  if (!selectedMember) {
+    msg.innerHTML = '<p class="err">Pilih anggota dulu lewat pencarian di atas.</p>'
+    return
+  }
+  const barcode = e.target.barcode.value.trim()
+  try {
+    const d = await api('/api/v1/loans', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ barcode, memberId: selectedMember.id }),
+    })
+    msg.innerHTML = `<p class="ok">Berhasil: <strong>${esc(d.loan.title)}</strong> (${esc(d.loan.barcode)}) dipinjam ${esc(d.loan.memberName)}, jatuh tempo <strong>${fmtDate(d.loan.dueAt)}</strong>.</p>
+      ${d.warnings.map((w) => `<p class="err">${esc(w)}</p>`).join('')}`
+    e.target.barcode.value = ''
+    loadLoanList()
+  } catch (err) {
+    msg.innerHTML = `<p class="err">${esc(err.message)}</p>`
+  }
+}
+
+async function returnSubmit(barcode) {
+  const msg = document.getElementById('s-return-msg')
+  try {
+    const d = await api('/api/v1/returns', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ barcode: barcode.trim() }),
+    })
+    msg.innerHTML = `<p class="ok">Kembali: <strong>${esc(d.loan.title)}</strong> dari ${esc(d.loan.memberName)}.</p>
+      ${d.loan.fineAmount > 0 ? `<p class="err">Terlambat ${d.overdueDays} hari — denda <strong>${rupiah(d.loan.fineAmount)}</strong> belum lunas.
+        <button class="btn btn-primary btn-small" data-fine-pay="${d.loan.id}">Denda lunas</button>
+        <button class="btn btn-secondary btn-small" data-fine-waive="${d.loan.id}">Bebaskan</button></p>` : '<p class="muted">Tanpa denda.</p>'}
+      ${d.reservationReadyFor ? `<p class="badge">Eksemplar ditahan untuk reservasi ${esc(d.reservationReadyFor.memberName)} sampai ${fmtDate(d.reservationReadyFor.readyUntil)}.</p>` : ''}`
+    bindLoanActions(msg, () => returnSubmitRefresh(msg))
+    loadLoanList()
+    loadReservationQueue()
+  } catch (err) {
+    msg.innerHTML = `<p class="err">${esc(err.message)}</p>`
+  }
+}
+
+function returnSubmitRefresh(msg) {
+  msg.innerHTML = '<p class="ok">Denda tercatat selesai.</p>'
+  loadLoanList()
+}
+
+async function renewSubmit(barcode) {
+  const msg = document.getElementById('s-return-msg')
+  try {
+    const d = await api('/api/v1/renewals', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ barcode: barcode.trim() }),
+    })
+    msg.innerHTML = `<p class="ok">Diperpanjang: <strong>${esc(d.loan.title)}</strong> untuk ${esc(d.loan.memberName)}, jatuh tempo baru <strong>${fmtDate(d.loan.dueAt)}</strong>.</p>`
+    loadLoanList()
+  } catch (err) {
+    msg.innerHTML = `<p class="err">${esc(err.message)}</p>`
+  }
+}
+
+async function loadLoanList() {
+  const box = document.getElementById('s-loans')
+  if (!box) return
+  const q = new URLSearchParams({
+    status: loanListState.status, search: loanListState.search,
+    page: loanListState.page, pageSize: 25,
+  })
+  try {
+    const d = await api(`/api/v1/loans?${q}`)
+    box.innerHTML = `
+      <div class="table-wrap"><table>
+        <thead><tr><th>Buku</th><th>Anggota</th><th>Pinjam / Jatuh tempo</th><th>Status</th><th></th></tr></thead>
+        <tbody>${loanRows(d.loans, true) || '<tr><td colspan="5" class="muted">Tidak ada pinjaman yang cocok.</td></tr>'}</tbody>
+      </table></div>
+      <div class="pager">
+        <button class="btn btn-secondary btn-small" id="s-prev" ${d.page <= 1 ? 'disabled' : ''}>← Sebelumnya</button>
+        <span class="muted">Halaman ${d.page} dari ${d.totalPages} · ${d.total} pinjaman</span>
+        <button class="btn btn-secondary btn-small" id="s-next" ${d.page >= d.totalPages ? 'disabled' : ''}>Berikutnya →</button>
+      </div>`
+    document.getElementById('s-prev')?.addEventListener('click', () => { loanListState.page--; loadLoanList() })
+    document.getElementById('s-next')?.addEventListener('click', () => { loanListState.page++; loadLoanList() })
+    bindLoanActions(box, () => { loadLoanList(); loadReservationQueue() })
+  } catch (e) {
+    box.innerHTML = `<p class="err">${esc(e.message)}</p>`
+  }
+}
+
+function reservationRows(reservations, withMember) {
+  return reservations.map((r) => `<tr>
+    <td><strong>${esc(r.title)}</strong></td>
+    ${withMember ? `<td><strong>${esc(r.memberName)}</strong><br><span class="muted small">${esc(r.memberUsername ?? '—')}</span></td>` : ''}
+    <td>${r.status === 'siap'
+      ? `<span class="ok">siap diambil</span><br><span class="muted small">${esc(r.readyBarcode ?? '')} · batas ${fmtDate(r.readyUntil)}</span>`
+      : `<span class="badge badge-muted">menunggu</span><br><span class="muted small">antrean ke-${r.queuePosition ?? '-'}</span>`}</td>
+    <td>${fmtDate(r.reservedAt)}</td>
+    <td><button class="btn btn-secondary btn-small" data-cancel-reservation="${r.id}">Batalkan</button></td>
+  </tr>`).join('')
+}
+
+function bindReservationCancel(box, reload) {
+  box.querySelectorAll('[data-cancel-reservation]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      if (!confirm('Batalkan reservasi ini?')) return
+      try {
+        await api(`/api/v1/reservations/${b.dataset.cancelReservation}`, { method: 'DELETE' })
+        reload()
+      } catch (e) {
+        const errBox = document.getElementById('s-error')
+        if (errBox) errBox.textContent = e.message
+      }
+    }))
+}
+
+async function loadReservationQueue() {
+  const box = document.getElementById('s-reservations')
+  if (!box) return
+  try {
+    const d = await api('/api/v1/reservations?pageSize=50')
+    box.innerHTML = `
+      <div class="table-wrap"><table>
+        <thead><tr><th>Buku</th><th>Anggota</th><th>Status</th><th>Sejak</th><th></th></tr></thead>
+        <tbody>${reservationRows(d.reservations, true) || '<tr><td colspan="5" class="muted">Tidak ada antrean reservasi.</td></tr>'}</tbody>
+      </table></div>`
+    bindReservationCancel(box, loadReservationQueue)
+  } catch (e) {
+    box.innerHTML = `<p class="err">${esc(e.message)}</p>`
+  }
+}
+
+async function loadMyLoans() {
+  const box = document.getElementById('s-my-loans')
+  if (!box) return
+  try {
+    const d = await api('/api/v1/my/loans?pageSize=50')
+    box.innerHTML = `
+      <div class="table-wrap"><table>
+        <thead><tr><th>Buku</th><th>Anggota</th><th>Pinjam / Jatuh tempo</th><th>Status</th><th></th></tr></thead>
+        <tbody>${loanRows(d.loans, false) || '<tr><td colspan="5" class="muted">Belum ada pinjaman. Pinjam di meja petugas dengan kartu anggota.</td></tr>'}</tbody>
+      </table></div>`
+  } catch (e) {
+    box.innerHTML = `<p class="err">${esc(e.message)}</p>`
+  }
+}
+
+async function loadMyReservations() {
+  const box = document.getElementById('s-my-reservations')
+  if (!box) return
+  try {
+    const d = await api('/api/v1/my/reservations?pageSize=50')
+    box.innerHTML = `
+      <div class="table-wrap"><table>
+        <thead><tr><th>Buku</th><th>Status</th><th>Sejak</th><th></th></tr></thead>
+        <tbody>${reservationRows(d.reservations, false) || '<tr><td colspan="4" class="muted">Tidak ada reservasi aktif.</td></tr>'}</tbody>
+      </table></div>`
+    bindReservationCancel(box, loadMyReservations)
+  } catch (e) {
+    box.innerHTML = `<p class="err">${esc(e.message)}</p>`
   }
 }
 
