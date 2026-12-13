@@ -31,6 +31,7 @@ import {
 	startSync,
 } from '../directory/sync.js'
 import type { SchoolNameService } from '../school/school-name.js'
+import { createCatalogApp } from './catalog-routes.js'
 import { ConflictError, NotFoundError, ValidationError } from './errors.js'
 import { requireRole, resolvePrincipal } from './principal.js'
 
@@ -123,9 +124,27 @@ export function createApiApp(pool: DbPool, deps: ApiDeps) {
 			const [enrolRows] = await pool.query<
 				(RowDataPacket & { total: number })[]
 			>("SELECT COUNT(*) AS total FROM enrollments WHERE status = 'active'")
+			const [catalogRows] = await pool.query<
+				(RowDataPacket & {
+					titles: number
+					copies: number
+					available: number
+				})[]
+			>(
+				`SELECT (SELECT COUNT(*) FROM books) AS titles,
+					COUNT(cp.id) AS copies,
+					SUM(CASE WHEN cp.status = 'tersedia' AND cp.condition = 'baik'
+						THEN 1 ELSE 0 END) AS available
+				 FROM copies cp`,
+			)
 			await failStaleRuns(pool)
 			const runs = await listSyncRuns(pool, 1)
 			return {
+				catalog: {
+					titles: Number(catalogRows[0]?.titles ?? 0),
+					copies: Number(catalogRows[0]?.copies ?? 0),
+					available: Number(catalogRows[0]?.available ?? 0),
+				},
 				members,
 				classes: Number(classRows[0]?.total ?? 0),
 				activeEnrollments: Number(enrolRows[0]?.total ?? 0),
@@ -355,4 +374,5 @@ export function createApiApp(pool: DbPool, deps: ApiDeps) {
 			set.status = result.started ? 202 : 409
 			return result
 		})
+		.use(createCatalogApp(pool, deps.sessions))
 }

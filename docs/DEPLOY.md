@@ -66,7 +66,7 @@ sudo systemctl enable --now gezyperpus
 curl -s http://127.0.0.1:3026/health
 ```
 
-Harus menjawab `{"status":"ok","db":"ok","version":"0.2.0"}`.
+Harus menjawab `{"status":"ok","db":"ok","version":"0.3.0"}`.
 
 ## 5. Nginx
 
@@ -145,6 +145,24 @@ login SSO.
    **Terapkan**. Sesudahnya Beranda/Anggota menampilkan data
    asli, nama sekolah/footer mengikuti pusat, dan pengalih
    aplikasi header menampilkan daftar aplikasi Directory.
+
+## 8. Update ke 0.3.0 (katalog)
+
+```bash
+cd /srv/gezyperpus
+git pull
+bun install --frozen-lockfile
+bun run migrate
+sudo systemctl restart gezyperpus
+curl -s https://perpus.pakgun.web.id/health
+```
+
+`/health` harus menjawab versi `0.3.0`. Migrasi 003 membuat
+tabel katalog dan men-seed jenis koleksi Umum + Paket (tidak
+menimpa aturan yang sudah diubah). Katalog mulai dari nol:
+petugas/admin menambah buku manual atau impor CSV dari menu
+Katalog (Simulasi dulu, baru Terapkan), dan mengatur jenis
+koleksi/kategori di Pengaturan.
 
 ## Update berikutnya
 

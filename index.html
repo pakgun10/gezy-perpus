@@ -62,6 +62,23 @@ ul.plain{margin:8px 0;padding-left:20px}
 .footer{text-align:center;color:var(--muted);font-size:13px;padding:22px 16px;border-top:1px solid var(--line);background:var(--surface)}
 .footer div{line-height:1.6}
 .bottom-nav{display:none}
+.form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.form-grid label{display:grid;gap:5px;font-size:14px;font-weight:600;color:var(--muted)}
+.form-grid input,.form-grid select,.form-grid textarea{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;font-size:15px;font-weight:400}
+.form-grid .wide{grid-column:1/-1}
+.form-actions{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
+.checkline{display:flex;align-items:center;gap:8px;font-weight:600}
+#print-area{display:none}
+.label-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.label{border:1px dashed #999;border-radius:8px;padding:12px;text-align:center;color:#111;background:#fff}
+.label .bars{display:flex;justify-content:center;align-items:stretch;gap:1px;height:44px;margin:8px 0}
+.label .bars i{background:#111;display:block}
+.label .code{font-size:20px;font-weight:800;letter-spacing:2px}
+.label .ttl{font-size:13px}
+@media print{
+.sidebar,.workspace,.bottom-nav{display:none!important}
+#print-area{display:block}
+}
 @media(max-width:800px){
 .sidebar{display:none}.workspace{margin:0}.topbar{height:62px;padding:0 15px}.crumb{display:none}
 main{padding:22px 16px 96px}
@@ -103,10 +120,11 @@ main{padding:22px 16px 96px}
   </main>
   <footer class="footer">
     <div id="footer-text">© 2026 GezyTech App · Dikembangkan oleh PakGun</div>
-    <div>Versi 0.2.0</div>
+    <div>Versi 0.3.0</div>
   </footer>
 </div>
 <nav class="bottom-nav" id="bottom-nav" aria-label="Navigasi bawah"></nav>
+<div id="print-area" aria-hidden="true"></div>
 <script>
 const MENUS = [
   { id: 'beranda', label: 'Beranda', icon: '⌂', title: 'Perpustakaan Sekolah', sub: 'Katalog, sirkulasi, dan anggota dalam satu tempat.' },
@@ -134,7 +152,7 @@ async function api(path, options) {
 function visibleMenus() {
   return MENUS.filter((m) => {
     if (m.id === 'anggota') return me && ['admin', 'petugas', 'guru'].includes(me.role)
-    if (m.id === 'pengaturan') return me && me.role === 'admin'
+    if (m.id === 'pengaturan') return me && ['admin', 'petugas'].includes(me.role)
     return true
   })
 }
@@ -154,18 +172,19 @@ function showPage(id) {
   document.getElementById('page-sub').textContent = m.sub
   renderNav()
   if (id === 'beranda') renderBeranda()
+  else if (id === 'katalog') renderKatalog()
   else if (id === 'anggota') renderAnggota()
   else if (id === 'pengaturan') renderPengaturan()
   else renderPlaceholder(id)
 }
 function renderPlaceholder(id) {
-  const versi = { katalog: '0.3.0', sirkulasi: '0.4.0', laporan: '0.5.0' }[id] || ''
+  const versi = { sirkulasi: '0.4.0', laporan: '0.5.0' }[id] || ''
   content.innerHTML = `<section class="panel"><span class="badge">Menyusul ${versi}</span>
     <p>Halaman ini placeholder berlabel. Fiturnya dibangun bertahap sesuai rencana; data contoh tidak ditampilkan sebagai data asli.</p></section>`
 }
 async function renderBeranda() {
   if (!me) {
-    content.innerHTML = `<section class="panel"><span class="badge">Fondasi 0.2.0</span>
+    content.innerHTML = `<section class="panel"><span class="badge">Gezy-Perpus 0.3.0</span>
       <p>Masuk dengan GezyLogin untuk melihat ringkasan anggota dan status sinkronisasi.</p>
       <p><a class="btn btn-primary" href="/auth/sso/start">Masuk dengan GezyLogin</a></p></section>`
     return
@@ -186,6 +205,11 @@ async function renderBeranda() {
         <div class="card"><div class="num">${d.classes}</div><div class="lbl">Kelas periode aktif</div></div>
         <div class="card"><div class="num">${d.activeEnrollments}</div><div class="lbl">Enrolmen aktif</div></div>
       </div>
+      <div class="cards">
+        <div class="card"><div class="num">${d.catalog?.titles ?? 0}</div><div class="lbl">Judul buku</div></div>
+        <div class="card"><div class="num">${d.catalog?.copies ?? 0}</div><div class="lbl">Eksemplar</div></div>
+        <div class="card"><div class="num">${d.catalog?.available ?? 0}</div><div class="lbl">Tersedia dipinjam</div></div>
+      </div>
       <section class="panel"><h2>Sinkronisasi Directory</h2>
         <p>${d.syncConfigured
           ? '<span class="ok">Terkonfigurasi</span> (klien confidential).'
@@ -196,6 +220,331 @@ async function renderBeranda() {
     document.getElementById('goto-sync')?.addEventListener('click', () => showPage('pengaturan'))
   } catch (e) {
     content.innerHTML = `<section class="panel"><p class="err">${esc(e.message)}</p></section>`
+  }
+}
+
+// --- Katalog ---------------------------------------------------------------
+const catalogState = { q: '', categoryId: '', collectionTypeId: '', availability: '', page: 1 }
+let catalogTypes = []
+let catalogCategories = []
+const canWriteCatalog = () => me && ['admin', 'petugas'].includes(me.role)
+const rupiah = (n) => `Rp${Number(n).toLocaleString('id-ID')}`
+
+async function loadCatalogRefs() {
+  const [t, c] = await Promise.all([
+    api('/api/v1/collection-types'),
+    api('/api/v1/categories'),
+  ])
+  catalogTypes = t.collectionTypes
+  catalogCategories = c.categories
+}
+
+async function renderKatalog() {
+  if (!me) {
+    content.innerHTML = `<section class="panel"><p>Masuk dengan GezyLogin untuk mencari katalog.</p>
+      <p><a class="btn btn-primary" href="/auth/sso/start">Masuk dengan GezyLogin</a></p></section>`
+    return
+  }
+  content.innerHTML = '<section class="panel"><p class="muted">Memuat katalog…</p></section>'
+  try {
+    await loadCatalogRefs()
+  } catch (e) {
+    content.innerHTML = `<section class="panel"><p class="err">${esc(e.message)}</p></section>`
+    return
+  }
+  content.innerHTML = `
+    <section class="panel">
+      <div class="controls">
+        <input type="search" id="k-q" placeholder="Cari judul, penulis, atau ISBN…" value="${esc(catalogState.q)}">
+        <select id="k-category"><option value="">Semua kategori</option>
+          ${catalogCategories.map((c) => `<option value="${c.id}" ${String(c.id) === catalogState.categoryId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+        </select>
+        <select id="k-type"><option value="">Semua jenis</option>
+          ${catalogTypes.map((t) => `<option value="${t.id}" ${String(t.id) === catalogState.collectionTypeId ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}
+        </select>
+        <select id="k-availability">
+          <option value="" ${catalogState.availability === '' ? 'selected' : ''}>Semua ketersediaan</option>
+          <option value="tersedia" ${catalogState.availability === 'tersedia' ? 'selected' : ''}>Ada yang tersedia</option>
+          <option value="habis" ${catalogState.availability === 'habis' ? 'selected' : ''}>Habis dipinjam</option>
+        </select>
+      </div>
+      ${canWriteCatalog() ? `<div class="controls">
+        <button class="btn btn-primary btn-small" id="k-add">+ Tambah buku</button>
+        <button class="btn btn-secondary btn-small" id="k-import-toggle">Impor CSV</button>
+        <button class="btn btn-secondary btn-small" id="k-export">Unduh CSV katalog</button>
+      </div>
+      <div id="k-import" hidden>
+        <p class="muted small">Satu baris = satu eksemplar. Kolom: judul, penulis, penerbit, tahun, edisi, isbn, kategori, jenis_koleksi, lokasi_rak, barcode. Jenis kosong berarti Umum; kategori baru dibuat otomatis. Jalankan Simulasi dulu.</p>
+        <div class="controls">
+          <input type="file" id="k-file" accept=".csv,text/csv">
+          <button class="btn btn-secondary btn-small" id="k-simulasi">Simulasi</button>
+          <button class="btn btn-primary btn-small" id="k-terapkan" hidden>Terapkan</button>
+        </div>
+        <div id="k-import-report"></div>
+      </div>` : ''}
+      <div id="k-result"><p class="muted">Memuat buku…</p></div>
+    </section>
+    <div id="k-detail"></div>`
+  let timer = null
+  document.getElementById('k-q').addEventListener('input', (e) => {
+    clearTimeout(timer)
+    timer = setTimeout(() => { catalogState.q = e.target.value; catalogState.page = 1; loadBooks() }, 300)
+  })
+  for (const [id, key] of [['k-category', 'categoryId'], ['k-type', 'collectionTypeId'], ['k-availability', 'availability']]) {
+    document.getElementById(id).addEventListener('change', (e) => {
+      catalogState[key] = e.target.value; catalogState.page = 1; loadBooks()
+    })
+  }
+  document.getElementById('k-add')?.addEventListener('click', () => renderBookForm(null))
+  document.getElementById('k-import-toggle')?.addEventListener('click', () => {
+    const box = document.getElementById('k-import')
+    box.hidden = !box.hidden
+  })
+  document.getElementById('k-export')?.addEventListener('click', async () => {
+    const res = await fetch('/api/v1/catalog/export.csv')
+    if (!res.ok) return
+    const url = URL.createObjectURL(await res.blob())
+    const a = document.createElement('a')
+    a.href = url; a.download = 'katalog.csv'; a.click()
+    URL.revokeObjectURL(url)
+  })
+  const runImport = async (mode) => {
+    const file = document.getElementById('k-file').files[0]
+    const report = document.getElementById('k-import-report')
+    if (!file) { report.innerHTML = '<p class="err">Pilih berkas CSV dulu.</p>'; return }
+    const form = new FormData()
+    form.set('file', file)
+    report.innerHTML = '<p class="muted">Memproses…</p>'
+    try {
+      const d = await api(`/api/v1/catalog/import?mode=${mode}`, { method: 'POST', body: form })
+      const rows = Object.entries(d.counts).map(([g, c]) =>
+        `<tr><td>${esc(g)}</td><td>${c.dibuat}</td><td>${c.diperbarui}</td><td>${c.dilewati}</td><td>${c.gagal}</td></tr>`).join('')
+      const errors = d.errors.map((e) => `<li>Baris ${e.baris}: ${esc(e.pesan)}</li>`).join('')
+      report.innerHTML = `<h3>Hasil ${mode === 'simulasi' ? 'Simulasi' : 'Terapkan'}</h3>
+        <div class="table-wrap"><table><thead><tr><th>Entitas</th><th>Dibuat</th><th>Diperbarui</th><th>Dilewati</th><th>Gagal</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>
+        ${errors ? `<h3>Baris Gagal</h3><ul class="plain">${errors}</ul>` : ''}`
+      document.getElementById('k-terapkan').hidden = mode !== 'simulasi'
+      if (mode === 'terapkan') { await loadCatalogRefs(); loadBooks() }
+    } catch (e) {
+      report.innerHTML = `<p class="err">${esc(e.message)}</p>`
+    }
+  }
+  document.getElementById('k-simulasi')?.addEventListener('click', () => runImport('simulasi'))
+  document.getElementById('k-terapkan')?.addEventListener('click', () => runImport('terapkan'))
+  loadBooks()
+}
+
+async function loadBooks() {
+  const box = document.getElementById('k-result')
+  if (!box) return
+  const q = new URLSearchParams({
+    q: catalogState.q, categoryId: catalogState.categoryId,
+    collectionTypeId: catalogState.collectionTypeId,
+    availability: catalogState.availability,
+    page: catalogState.page, pageSize: 25,
+  })
+  try {
+    const d = await api(`/api/v1/books?${q}`)
+    const rows = d.books.map((b) => `<tr>
+      <td><strong>${esc(b.title)}</strong><br><span class="muted small">${esc(b.author ?? '—')}${b.year ? ` · ${b.year}` : ''}${b.isbn ? ` · ISBN ${esc(b.isbn)}` : ''}</span></td>
+      <td>${esc(b.categoryName ?? '—')}</td>
+      <td><span class="badge badge-muted">${esc(b.collectionTypeName)}</span></td>
+      <td>${esc(b.shelfLocation ?? '—')}</td>
+      <td>${b.availableCopies > 0 ? `<span class="ok">${b.availableCopies} tersedia</span>` : '<span class="err">habis</span>'}<br><span class="muted small">dari ${b.totalCopies} eksemplar</span></td>
+      <td><button class="btn btn-secondary btn-small" data-detail="${b.id}">Detail</button>
+      ${canWriteCatalog() ? `<button class="btn btn-secondary btn-small" data-edit="${b.id}">Ubah</button>
+      <button class="btn btn-secondary btn-small" data-delete-book="${b.id}">Hapus</button>` : ''}</td></tr>`).join('')
+    box.innerHTML = `
+      <div class="table-wrap"><table>
+        <thead><tr><th>Judul</th><th>Kategori</th><th>Jenis</th><th>Rak</th><th>Ketersediaan</th><th></th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="6" class="muted">Belum ada buku yang cocok. Katalog mulai dari nol — tambah buku atau impor CSV.</td></tr>'}</tbody>
+      </table></div>
+      <div class="pager">
+        <button class="btn btn-secondary btn-small" id="k-prev" ${d.page <= 1 ? 'disabled' : ''}>← Sebelumnya</button>
+        <span class="muted">Halaman ${d.page} dari ${d.totalPages} · ${d.total} judul</span>
+        <button class="btn btn-secondary btn-small" id="k-next" ${d.page >= d.totalPages ? 'disabled' : ''}>Berikutnya →</button>
+      </div>
+      <p class="err" id="k-error"></p>`
+    document.getElementById('k-prev')?.addEventListener('click', () => { catalogState.page--; loadBooks() })
+    document.getElementById('k-next')?.addEventListener('click', () => { catalogState.page++; loadBooks() })
+    box.querySelectorAll('[data-detail]').forEach((b) =>
+      b.addEventListener('click', () => renderBookDetail(Number(b.dataset.detail))))
+    box.querySelectorAll('[data-edit]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        const { book } = await api(`/api/v1/books/${b.dataset.edit}`)
+        renderBookForm(book)
+      }))
+    box.querySelectorAll('[data-delete-book]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        if (!confirm('Hapus buku ini beserta eksemplarnya?')) return
+        try {
+          await api(`/api/v1/books/${b.dataset.deleteBook}`, { method: 'DELETE' })
+          document.getElementById('k-detail').innerHTML = ''
+          loadBooks()
+        } catch (e) { document.getElementById('k-error').textContent = e.message }
+      }))
+  } catch (e) {
+    box.innerHTML = `<p class="err">${esc(e.message)}</p>`
+  }
+}
+
+function renderBookForm(book) {
+  const box = document.getElementById('k-detail')
+  const v = (field) => esc(book?.[field] ?? '')
+  box.innerHTML = `<section class="panel">
+    <h2>${book ? 'Ubah buku' : 'Tambah buku'}</h2>
+    <form id="book-form"><div class="form-grid">
+      <label class="wide">Judul *<input name="title" required maxlength="255" value="${v('title')}"></label>
+      <label>Penulis<input name="author" maxlength="191" value="${v('author')}"></label>
+      <label>Penerbit<input name="publisher" maxlength="191" value="${v('publisher')}"></label>
+      <label>Tahun<input name="year" type="number" min="1000" max="2100" value="${v('year')}"></label>
+      <label>Edisi<input name="edition" maxlength="50" value="${v('edition')}"></label>
+      <label>ISBN<input name="isbn" maxlength="20" value="${v('isbn')}"></label>
+      <label>Kategori<select name="categoryId"><option value="">— tanpa kategori —</option>
+        ${catalogCategories.map((c) => `<option value="${c.id}" ${book?.categoryId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+      <label>Jenis koleksi *<select name="collectionTypeId" required>
+        ${catalogTypes.filter((t) => t.isActive || book?.collectionTypeId === t.id).map((t) => `<option value="${t.id}" ${book?.collectionTypeId === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
+      <label>Lokasi rak<input name="shelfLocation" maxlength="100" value="${v('shelfLocation')}"></label>
+      <label>URL cover<input name="coverUrl" maxlength="500" value="${v('coverUrl')}"></label>
+      <label class="wide">Deskripsi<textarea name="description" rows="3" maxlength="5000">${v('description')}</textarea></label>
+    </div>
+    <p class="err" id="book-error"></p>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">Simpan</button>
+      <button class="btn btn-secondary" type="button" id="book-cancel">Batal</button>
+    </div></form></section>`
+  box.scrollIntoView({ behavior: 'smooth' })
+  document.getElementById('book-cancel').addEventListener('click', () => { box.innerHTML = '' })
+  document.getElementById('book-form').addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const data = Object.fromEntries(new FormData(e.target).entries())
+    data.year = data.year === '' ? null : Number(data.year)
+    data.categoryId = data.categoryId === '' ? null : Number(data.categoryId)
+    data.collectionTypeId = Number(data.collectionTypeId)
+    try {
+      const d = book
+        ? await api(`/api/v1/books/${book.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })
+        : await api('/api/v1/books', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })
+      loadBooks()
+      renderBookDetail(d.book.id)
+    } catch (err) {
+      document.getElementById('book-error').textContent = err.message
+    }
+  })
+}
+
+async function renderBookDetail(id) {
+  const box = document.getElementById('k-detail')
+  box.innerHTML = '<section class="panel"><p class="muted">Memuat detail…</p></section>'
+  try {
+    const { book, copies } = await api(`/api/v1/books/${id}`)
+    const type = catalogTypes.find((t) => t.id === book.collectionTypeId)
+    const rule = type
+      ? (type.loanUntilTermEnd
+          ? `jatuh tempo akhir semester · kuota murid ${type.quotaStudent} · denda ${rupiah(type.finePerDay)}/hari`
+          : `murid ${type.loanDaysStudent} hari (kuota ${type.quotaStudent}) · guru/petugas ${type.loanDaysStaff} hari (kuota ${type.quotaStaff}) · denda ${rupiah(type.finePerDay)}/hari · perpanjangan maks ${type.maxRenewals}`)
+      : ''
+    const rows = copies.map((c) => `<tr>
+      <td>${canWriteCatalog() ? `<input type="checkbox" data-label="${c.id}" aria-label="Pilih label ${esc(c.barcode)}"> ` : ''}<strong>${esc(c.barcode)}</strong></td>
+      <td>${esc(c.condition)}</td>
+      <td>${c.status === 'tersedia' && c.condition === 'baik' ? '<span class="ok">tersedia</span>' : esc(c.status)}</td>
+      <td>${esc(c.acquiredAt ?? '—')}</td>
+      <td>${esc(c.notes ?? '—')}</td>
+      <td>${canWriteCatalog() ? `<button class="btn btn-secondary btn-small" data-edit-copy="${c.id}">Ubah</button>
+        <button class="btn btn-secondary btn-small" data-delete-copy="${c.id}">Hapus</button>` : ''}</td></tr>`).join('')
+    box.innerHTML = `<section class="panel">
+      <h2>${esc(book.title)}</h2>
+      <p class="muted">${esc(book.author ?? '—')}${book.publisher ? ` · ${esc(book.publisher)}` : ''}${book.year ? ` · ${book.year}` : ''}${book.edition ? ` · edisi ${esc(book.edition)}` : ''}${book.isbn ? ` · ISBN ${esc(book.isbn)}` : ''}</p>
+      <p><span class="badge">${esc(book.collectionTypeName)}</span> <span class="muted small">${esc(rule)}</span></p>
+      ${book.description ? `<p>${esc(book.description)}</p>` : ''}
+      <p><strong>${book.availableCopies} tersedia</strong> dari ${book.totalCopies} eksemplar${book.shelfLocation ? ` · rak ${esc(book.shelfLocation)}` : ''}</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Barcode</th><th>Kondisi</th><th>Status</th><th>Diperoleh</th><th>Catatan</th><th></th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="6" class="muted">Belum ada eksemplar.</td></tr>'}</tbody>
+      </table></div>
+      <p class="err" id="copy-error"></p>
+      ${canWriteCatalog() ? `
+      <form id="copy-form"><div class="form-grid">
+        <label>Barcode eksemplar baru *<input name="barcode" required maxlength="64" placeholder="mis. PKT-0001"></label>
+        <label>Kondisi<select name="condition">
+          <option value="baik">baik</option><option value="rusak">rusak</option><option value="hilang">hilang</option></select></label>
+        <label>Tanggal perolehan<input name="acquiredAt" type="date"></label>
+        <label>Catatan<input name="notes" maxlength="255"></label>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-primary btn-small" type="submit">+ Tambah eksemplar</button>
+        <button class="btn btn-secondary btn-small" type="button" id="print-labels">Cetak label terpilih</button>
+        <button class="btn btn-secondary btn-small" type="button" id="print-all-labels">Cetak semua label buku ini</button>
+      </div></form>` : ''}
+    </section>`
+    box.scrollIntoView({ behavior: 'smooth' })
+    const printLabels = async (ids) => {
+      if (ids.length === 0) {
+        document.getElementById('copy-error').textContent = 'Centang eksemplar dulu.'
+        return
+      }
+      const d = await api(`/api/v1/catalog/labels?ids=${ids.join(',')}`)
+      document.getElementById('print-area').innerHTML =
+        `<div class="label-grid">${d.labels.map((l) => `<div class="label">
+          <div class="ttl"><strong>${esc(l.title)}</strong><br>${esc(l.collectionTypeName)}${l.shelfLocation ? ` · rak ${esc(l.shelfLocation)}` : ''}</div>
+          <div class="bars">${[...l.barcode].map((ch) => `<i style="width:${(ch.charCodeAt(0) % 4) + 1}px"></i>`).join('')}</div>
+          <div class="code">${esc(l.barcode)}</div>
+        </div>`).join('')}</div>`
+      window.print()
+    }
+    document.getElementById('print-labels')?.addEventListener('click', () =>
+      printLabels([...box.querySelectorAll('[data-label]:checked')].map((c) => c.dataset.label)))
+    document.getElementById('print-all-labels')?.addEventListener('click', () =>
+      printLabels(copies.map((c) => c.id)))
+    document.getElementById('copy-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault()
+      const data = Object.fromEntries(new FormData(e.target).entries())
+      if (data.acquiredAt === '') data.acquiredAt = null
+      try {
+        await api(`/api/v1/books/${id}/copies`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })
+        loadBooks()
+        renderBookDetail(id)
+      } catch (err) {
+        document.getElementById('copy-error').textContent = err.message
+      }
+    })
+    box.querySelectorAll('[data-delete-copy]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        if (!confirm('Hapus eksemplar ini?')) return
+        try {
+          await api(`/api/v1/copies/${b.dataset.deleteCopy}`, { method: 'DELETE' })
+          loadBooks()
+          renderBookDetail(id)
+        } catch (err) {
+          document.getElementById('copy-error').textContent = err.message
+        }
+      }))
+    box.querySelectorAll('[data-edit-copy]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const copy = copies.find((c) => c.id === Number(b.dataset.editCopy))
+        const form = document.getElementById('copy-form')
+        form.barcode.value = copy.barcode
+        form.condition.value = copy.condition
+        form.acquiredAt.value = copy.acquiredAt ?? ''
+        form.notes.value = copy.notes ?? ''
+        form.querySelector('button[type=submit]').textContent = 'Simpan perubahan eksemplar'
+        form.onsubmit = async (e) => {
+          e.preventDefault()
+          const data = Object.fromEntries(new FormData(form).entries())
+          if (data.acquiredAt === '') data.acquiredAt = null
+          try {
+            await api(`/api/v1/copies/${copy.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })
+            loadBooks()
+            renderBookDetail(id)
+          } catch (err) {
+            document.getElementById('copy-error').textContent = err.message
+          }
+        }
+        form.barcode.focus()
+      }))
+  } catch (e) {
+    box.innerHTML = `<section class="panel"><p class="err">${esc(e.message)}</p></section>`
   }
 }
 
@@ -299,6 +648,157 @@ async function loadMembers() {
   }
 }
 
+// --- Pengaturan: jenis koleksi + kategori -----------------------------------
+async function renderPengaturan() {
+  content.innerHTML = `
+    <div id="set-types"><section class="panel"><p class="muted">Memuat jenis koleksi…</p></section></div>
+    <div id="set-categories"></div>
+    <div id="set-sync"></div>`
+  renderCollectionTypes()
+  renderCategories()
+  if (me?.role === 'admin') renderSyncPanel()
+}
+
+function typeRuleText(t) {
+  return t.loanUntilTermEnd
+    ? `akhir semester · kuota murid ${t.quotaStudent}, staf ${t.quotaStaff} · denda ${rupiah(t.finePerDay)}/hari · perpanjangan maks ${t.maxRenewals}`
+    : `murid ${t.loanDaysStudent} hari (kuota ${t.quotaStudent}) · staf ${t.loanDaysStaff} hari (kuota ${t.quotaStaff}) · denda ${rupiah(t.finePerDay)}/hari · perpanjangan maks ${t.maxRenewals}`
+}
+
+async function renderCollectionTypes(editing = null) {
+  const box = document.getElementById('set-types')
+  if (!box) return
+  try {
+    const { collectionTypes } = await api('/api/v1/collection-types')
+    catalogTypes = collectionTypes
+    const t = editing
+    const rows = collectionTypes.map((x) => `<tr>
+      <td><strong>${esc(x.name)}</strong><br><span class="muted small">${esc(x.code)} · ${x.books} judul${x.isActive ? '' : ' · nonaktif'}</span></td>
+      <td>${esc(typeRuleText(x))}</td>
+      <td><button class="btn btn-secondary btn-small" data-edit-type="${x.id}">Ubah</button>
+      <button class="btn btn-secondary btn-small" data-delete-type="${x.id}">Hapus</button></td></tr>`).join('')
+    box.innerHTML = `<section class="panel">
+      <h2>Jenis Koleksi &amp; Aturan Pinjam</h2>
+      <p class="muted">Aturan pinjam per jenis koleksi: lama pinjam, kuota per peran (dihitung per jenis), denda per hari (boleh Rp0), batas perpanjangan. Buku paket jatuh tempo akhir semester aktif.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Jenis</th><th>Aturan</th><th></th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="3" class="muted">Belum ada jenis koleksi.</td></tr>'}</tbody>
+      </table></div>
+      <h3>${t ? `Ubah jenis: ${esc(t.name)}` : 'Tambah jenis koleksi'}</h3>
+      <form id="type-form"><div class="form-grid">
+        <label>Nama *<input name="name" required maxlength="100" value="${esc(t?.name ?? '')}"></label>
+        <label>Kode (kosong = dari nama)<input name="code" maxlength="50" value="${esc(t?.code ?? '')}"></label>
+        <label class="checkline"><input type="checkbox" name="loanUntilTermEnd" ${t?.loanUntilTermEnd ? 'checked' : ''}> Jatuh tempo akhir semester</label>
+        <label class="checkline"><input type="checkbox" name="isActive" ${!t || t.isActive ? 'checked' : ''}> Aktif</label>
+        <label>Lama pinjam murid (hari)<input name="loanDaysStudent" type="number" min="1" max="365" value="${t?.loanDaysStudent ?? 7}"></label>
+        <label>Lama pinjam guru/petugas (hari)<input name="loanDaysStaff" type="number" min="1" max="365" value="${t?.loanDaysStaff ?? 14}"></label>
+        <label>Kuota murid<input name="quotaStudent" type="number" min="0" max="100" value="${t?.quotaStudent ?? 2}"></label>
+        <label>Kuota guru/petugas<input name="quotaStaff" type="number" min="0" max="100" value="${t?.quotaStaff ?? 5}"></label>
+        <label>Denda per hari (Rp)<input name="finePerDay" type="number" min="0" step="100" value="${t?.finePerDay ?? 1000}"></label>
+        <label>Batas perpanjangan<input name="maxRenewals" type="number" min="0" max="10" value="${t?.maxRenewals ?? 1}"></label>
+      </div>
+      <p class="err" id="type-error"></p>
+      <div class="form-actions">
+        <button class="btn btn-primary btn-small" type="submit">Simpan jenis</button>
+        ${t ? '<button class="btn btn-secondary btn-small" type="button" id="type-cancel">Batal ubah</button>' : ''}
+      </div></form>
+    </section>`
+    box.querySelectorAll('[data-edit-type]').forEach((b) =>
+      b.addEventListener('click', () =>
+        renderCollectionTypes(collectionTypes.find((x) => x.id === Number(b.dataset.editType)))))
+    box.querySelectorAll('[data-delete-type]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        if (!confirm('Hapus jenis koleksi ini?')) return
+        try {
+          await api(`/api/v1/collection-types/${b.dataset.deleteType}`, { method: 'DELETE' })
+          renderCollectionTypes()
+        } catch (e) { document.getElementById('type-error').textContent = e.message }
+      }))
+    document.getElementById('type-cancel')?.addEventListener('click', () => renderCollectionTypes())
+    document.getElementById('type-form').addEventListener('submit', async (e) => {
+      e.preventDefault()
+      const form = e.target
+      const data = {
+        name: form.name.value,
+        code: form.code.value || null,
+        loanUntilTermEnd: form.loanUntilTermEnd.checked,
+        isActive: form.isActive.checked,
+        loanDaysStudent: Number(form.loanDaysStudent.value),
+        loanDaysStaff: Number(form.loanDaysStaff.value),
+        quotaStudent: Number(form.quotaStudent.value),
+        quotaStaff: Number(form.quotaStaff.value),
+        finePerDay: Number(form.finePerDay.value),
+        maxRenewals: Number(form.maxRenewals.value),
+      }
+      try {
+        if (t) {
+          await api(`/api/v1/collection-types/${t.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })
+        } else {
+          await api('/api/v1/collection-types', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })
+        }
+        renderCollectionTypes()
+      } catch (err) {
+        document.getElementById('type-error').textContent = err.message
+      }
+    })
+  } catch (e) {
+    box.innerHTML = `<section class="panel"><p class="err">${esc(e.message)}</p></section>`
+  }
+}
+
+async function renderCategories() {
+  const box = document.getElementById('set-categories')
+  if (!box) return
+  try {
+    const { categories } = await api('/api/v1/categories')
+    catalogCategories = categories
+    const rows = categories.map((c) => `<tr>
+      <td><strong>${esc(c.name)}</strong></td><td>${c.books} judul</td>
+      <td><button class="btn btn-secondary btn-small" data-rename-category="${c.id}">Ganti nama</button>
+      <button class="btn btn-secondary btn-small" data-delete-category="${c.id}">Hapus</button></td></tr>`).join('')
+    box.innerHTML = `<section class="panel">
+      <h2>Kategori Buku</h2>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Kategori</th><th>Isi</th><th></th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="3" class="muted">Belum ada kategori. Kategori juga dibuat otomatis saat impor CSV.</td></tr>'}</tbody>
+      </table></div>
+      <form id="category-form"><div class="controls">
+        <input name="name" required maxlength="100" placeholder="Nama kategori baru…">
+        <button class="btn btn-primary btn-small" type="submit">+ Tambah kategori</button>
+      </div></form>
+      <p class="err" id="category-error"></p>
+    </section>`
+    const fail = (e) => { document.getElementById('category-error').textContent = e.message }
+    document.getElementById('category-form').addEventListener('submit', async (e) => {
+      e.preventDefault()
+      try {
+        await api('/api/v1/categories', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: e.target.name.value }) })
+        renderCategories()
+      } catch (err) { fail(err) }
+    })
+    box.querySelectorAll('[data-delete-category]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        if (!confirm('Hapus kategori ini?')) return
+        try {
+          await api(`/api/v1/categories/${b.dataset.deleteCategory}`, { method: 'DELETE' })
+          renderCategories()
+        } catch (err) { fail(err) }
+      }))
+    box.querySelectorAll('[data-rename-category]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        const current = categories.find((c) => c.id === Number(b.dataset.renameCategory))
+        const name = prompt('Nama kategori baru:', current?.name ?? '')
+        if (!name) return
+        try {
+          await api(`/api/v1/categories/${b.dataset.renameCategory}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) })
+          renderCategories()
+        } catch (err) { fail(err) }
+      }))
+  } catch (e) {
+    box.innerHTML = `<section class="panel"><p class="err">${esc(e.message)}</p></section>`
+  }
+}
+
 // --- Pengaturan / Sinkronisasi ---------------------------------------------
 function countsTable(counts) {
   if (!counts) return ''
@@ -317,8 +817,10 @@ function reportHtml(report) {
     ${errors ? `<h3>Baris Gagal</h3><ul class="plain">${errors}</ul>` : ''}
     ${catatan ? `<h3>Catatan</h3><ul class="plain">${catatan}</ul>` : ''}`
 }
-async function renderPengaturan() {
-  content.innerHTML = '<section class="panel"><p class="muted">Memuat status sinkronisasi…</p></section>'
+async function renderSyncPanel() {
+  const syncBox = document.getElementById('set-sync')
+  if (!syncBox) return
+  syncBox.innerHTML = '<section class="panel"><p class="muted">Memuat status sinkronisasi…</p></section>'
   try {
     const d = await api('/api/v1/admin/sync')
     const runs = d.runs.map((r) => `
@@ -326,7 +828,7 @@ async function renderPengaturan() {
         <summary>#${r.id} · ${esc(r.mode)} · ${esc(r.status)} · ${esc(new Date(r.startedAt).toLocaleString('id-ID'))}</summary>
         ${reportHtml(r)}
       </details>`).join('')
-    content.innerHTML = `
+    syncBox.innerHTML = `
       <section class="panel">
         <h2>Sinkronisasi Directory</h2>
         <p class="muted">Satu arah GezyLogin → lokal: periode aktif, kelas + wali, guru, murid, enrolmen aktif, phone. Mapel dan penugasan mengajar tidak disinkronkan.</p>
@@ -367,7 +869,7 @@ async function renderPengaturan() {
       }
     })
   } catch (e) {
-    content.innerHTML = `<section class="panel"><p class="err">${esc(e.message)}</p></section>`
+    syncBox.innerHTML = `<section class="panel"><p class="err">${esc(e.message)}</p></section>`
   }
 }
 async function pollSync(tries = 0) {
@@ -377,7 +879,7 @@ async function pollSync(tries = 0) {
     const d = await api('/api/v1/admin/sync')
     if (d.runs[0]?.status === 'berjalan') return pollSync(tries + 1)
   } catch { /* muat ulang saja */ }
-  if (current === 'pengaturan') renderPengaturan()
+  if (current === 'pengaturan') renderSyncPanel()
 }
 
 // --- Pengalih aplikasi -------------------------------------------------------
