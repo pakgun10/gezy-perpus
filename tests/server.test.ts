@@ -42,7 +42,7 @@ describe('server fondasi', () => {
 		const html = await res.text()
 		expect(html).toContain('Gezy-Perpus')
 		expect(html).toContain('/auth/sso/start')
-		expect(html).toContain('Versi 0.4.0')
+		expect(html).toContain('Versi 0.5.0')
 	})
 
 	test('rute tak dikenal memakai envelope galat', async () => {

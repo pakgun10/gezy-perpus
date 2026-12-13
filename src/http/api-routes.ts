@@ -35,6 +35,7 @@ import { createCatalogApp } from './catalog-routes.js'
 import { createCirculationApp } from './circulation-routes.js'
 import { ConflictError, NotFoundError, ValidationError } from './errors.js'
 import { requireRole, resolvePrincipal } from './principal.js'
+import { createReportApp } from './report-routes.js'
 
 export interface ApiDeps {
 	readonly sessions: SessionService
@@ -411,4 +412,5 @@ export function createApiApp(pool: DbPool, deps: ApiDeps) {
 		})
 		.use(createCatalogApp(pool, deps.sessions))
 		.use(createCirculationApp(pool, deps.sessions))
+		.use(createReportApp(pool, deps.sessions))
 }

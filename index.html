@@ -32,6 +32,19 @@ button{font:inherit;cursor:pointer}button:focus-visible,a:focus-visible,input:fo
 .apps-panel a,.apps-panel .app-current{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;color:var(--ink);text-decoration:none;font-weight:600;margin-bottom:8px}
 .apps-panel .app-current{background:var(--primary-soft);color:var(--muted);cursor:default}
 .apps-panel p{color:var(--muted);font-size:13px;margin:10px 0 0}
+.bell-badge{position:absolute;top:-6px;right:-6px;min-width:19px;height:19px;border-radius:10px;background:var(--danger);color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center;padding:0 5px}
+[data-theme="dark"] .bell-badge{color:#3a0d0b}
+.notif-item{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;cursor:pointer;background:var(--surface);width:100%;text-align:left;color:var(--ink)}
+.notif-item.unread{border-color:var(--primary);background:var(--primary-soft)}
+.notif-item strong{display:block;font-size:14px}
+.notif-item span{color:var(--muted);font-size:13px;display:block}
+.member-card{border:2px solid #312e81;border-radius:14px;padding:18px;max-width:420px;color:#111;background:#fff;margin-bottom:14px}
+.member-card .mc-school{font-size:13px;letter-spacing:1px;text-transform:uppercase;color:#6257ce;font-weight:800}
+.member-card .mc-name{font-size:24px;font-weight:800;margin:6px 0 2px}
+.member-card .mc-meta{color:#444;font-size:15px}
+.member-card .bars{display:flex;align-items:stretch;gap:1px;height:40px;margin:12px 0 4px}
+.member-card .bars i{background:#111;display:block}
+.member-card .mc-code{font-size:18px;font-weight:800;letter-spacing:2px}
 .btn{border:1px solid transparent;border-radius:10px;padding:10px 14px;font-weight:700;font-size:15px;text-decoration:none;display:inline-block;background:var(--surface);color:var(--ink)}
 .btn-primary{background:var(--primary-deep);color:#fff}
 .btn-secondary{background:var(--surface);border-color:var(--line);color:var(--ink)}
@@ -103,11 +116,17 @@ main{padding:22px 16px 96px}
     <div class="crumb"><strong id="school-crumb">SMPN 1 Punggur</strong> · Gezy-Perpus</div>
     <div class="top-actions">
       <button class="icon-btn" id="theme-btn" aria-label="Ganti tema terang/gelap">◐</button>
+      <button class="icon-btn" id="bell-btn" aria-label="Notifikasi" aria-haspopup="true" aria-expanded="false" hidden>🔔<span class="bell-badge" id="bell-badge" hidden>0</span></button>
       <button class="icon-btn" id="apps-btn" aria-label="Aplikasi" aria-haspopup="true" aria-expanded="false">▦</button>
       <a class="btn btn-primary" id="login-btn" href="/auth/sso/start">Masuk dengan GezyLogin</a>
       <button class="btn btn-secondary" id="logout-btn" hidden>Keluar</button>
     </div>
   </header>
+  <div class="apps-panel" id="notif-panel" hidden>
+    <h2>Notifikasi</h2>
+    <div id="notif-list"><p>Memuat…</p></div>
+    <p><button class="btn btn-secondary btn-small" id="notif-read-all">Tandai semua dibaca</button></p>
+  </div>
   <div class="apps-panel" id="apps-panel" hidden>
     <h2>Aplikasi</h2>
     <div id="apps-list"><p>Memuat…</p></div>
@@ -120,7 +139,7 @@ main{padding:22px 16px 96px}
   </main>
   <footer class="footer">
     <div id="footer-text">© 2026 GezyTech App · Dikembangkan oleh PakGun</div>
-    <div>Versi 0.4.0</div>
+    <div>Versi 0.5.0</div>
   </footer>
 </div>
 <nav class="bottom-nav" id="bottom-nav" aria-label="Navigasi bawah"></nav>
@@ -153,6 +172,7 @@ function visibleMenus() {
   return MENUS.filter((m) => {
     if (m.id === 'anggota') return me && ['admin', 'petugas', 'guru'].includes(me.role)
     if (m.id === 'pengaturan') return me && ['admin', 'petugas'].includes(me.role)
+    if (m.id === 'laporan') return me && ['admin', 'petugas'].includes(me.role)
     return true
   })
 }
@@ -175,17 +195,18 @@ function showPage(id) {
   else if (id === 'katalog') renderKatalog()
   else if (id === 'sirkulasi') renderSirkulasi()
   else if (id === 'anggota') renderAnggota()
+  else if (id === 'laporan') renderLaporan()
   else if (id === 'pengaturan') renderPengaturan()
   else renderPlaceholder(id)
 }
 function renderPlaceholder(id) {
-  const versi = { laporan: '0.5.0' }[id] || ''
+  const versi = ''
   content.innerHTML = `<section class="panel"><span class="badge">Menyusul ${versi}</span>
     <p>Halaman ini placeholder berlabel. Fiturnya dibangun bertahap sesuai rencana; data contoh tidak ditampilkan sebagai data asli.</p></section>`
 }
 async function renderBeranda() {
   if (!me) {
-    content.innerHTML = `<section class="panel"><span class="badge">Gezy-Perpus 0.4.0</span>
+    content.innerHTML = `<section class="panel"><span class="badge">Gezy-Perpus 0.5.0</span>
       <p>Masuk dengan GezyLogin untuk melihat ringkasan anggota dan status sinkronisasi.</p>
       <p><a class="btn btn-primary" href="/auth/sso/start">Masuk dengan GezyLogin</a></p></section>`
     return
@@ -914,8 +935,116 @@ async function loadMyReservations() {
   }
 }
 
+// --- Laporan (admin/petugas) ------------------------------------------------
+const reportState = { from: '', to: '' }
+function reportQuery() {
+  const q = new URLSearchParams()
+  if (reportState.from) q.set('from', reportState.from)
+  if (reportState.to) q.set('to', reportState.to)
+  return q.toString() ? `?${q}` : ''
+}
+function csvLink(path, label) {
+  return `<a class="btn btn-secondary btn-small" href="${path}${reportQuery()}" download>${label}</a>`
+}
+async function renderLaporan() {
+  if (!isStaff()) {
+    content.innerHTML = '<section class="panel"><p>Laporan khusus admin dan petugas.</p></section>'
+    return
+  }
+  content.innerHTML = `
+    <section class="panel">
+      <div class="controls">
+        <label class="small muted">Dari <input type="date" id="r-from" value="${esc(reportState.from)}"></label>
+        <label class="small muted">Sampai <input type="date" id="r-to" value="${esc(reportState.to)}"></label>
+        <button class="btn btn-primary btn-small" id="r-apply">Terapkan rentang</button>
+        <span class="muted small">Kosong = bulan berjalan.</span>
+      </div>
+      <div id="r-summary"><p class="muted">Memuat ringkasan…</p></div>
+    </section>
+    <section class="panel"><h2>Pinjaman aktif ${csvLink('/api/v1/reports/active-loans.csv', 'Unduh CSV')}</h2><div id="r-active"></div></section>
+    <section class="panel"><h2>Terlambat ${csvLink('/api/v1/reports/overdue.csv', 'Unduh CSV')}</h2><div id="r-overdue"></div></section>
+    <section class="panel"><h2>Buku terpopuler ${csvLink('/api/v1/reports/popular.csv', 'Unduh CSV')}</h2><div id="r-popular"></div></section>
+    <section class="panel"><h2>Sirkulasi per kelas ${csvLink('/api/v1/reports/by-class.csv', 'Unduh CSV')}</h2><div id="r-class"></div></section>
+    <section class="panel"><h2>Denda ${csvLink('/api/v1/reports/fines.csv', 'Unduh CSV')}</h2><div id="r-fines"></div></section>
+    <section class="panel"><h2>Koleksi per jenis dan kategori ${csvLink('/api/v1/reports/collection.csv', 'Unduh CSV')}</h2><div id="r-collection"></div></section>`
+  document.getElementById('r-apply').addEventListener('click', () => {
+    reportState.from = document.getElementById('r-from').value
+    reportState.to = document.getElementById('r-to').value
+    renderLaporan()
+  })
+  const q = reportQuery()
+  const loanTable = (loans, empty) => loans.length ? `<div class="table-wrap"><table>
+      <thead><tr><th>Buku</th><th>Anggota</th><th>Pinjam</th><th>Jatuh tempo</th><th>Terlambat</th></tr></thead>
+      <tbody>${loans.map((l) => `<tr><td><strong>${esc(l.title)}</strong><br><span class="muted small">${esc(l.barcode)} · ${esc(l.collectionTypeName)}</span></td>
+        <td>${esc(l.memberName)}<br><span class="muted small">${esc(l.memberUsername ?? '—')}${l.className ? ` · ${esc(l.className)}` : ''}</span></td>
+        <td>${fmtDate(l.borrowedAt)}</td><td>${fmtDate(l.dueAt)}</td>
+        <td>${l.overdueDays > 0 ? `<span class="err">${l.overdueDays} hari</span>` : '<span class="ok">—</span>'}</td></tr>`).join('')}</tbody></table></div>`
+    : `<p class="muted">${empty}</p>`
+  const fill = async (id, path, render) => {
+    const box = document.getElementById(id)
+    try { box.innerHTML = render(await api(`${path}${q}`)) }
+    catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>` }
+  }
+  fill('r-summary', '/api/v1/reports/summary', (d) => `
+    <p class="muted small">Rentang ${esc(d.range.from)} s.d. ${esc(d.range.to)}</p>
+    <div class="cards">
+      <div class="card"><div class="num">${d.borrowed}</div><div class="lbl">Dipinjam dalam rentang</div></div>
+      <div class="card"><div class="num">${d.returned}</div><div class="lbl">Dikembalikan dalam rentang</div></div>
+      <div class="card"><div class="num">${d.active}</div><div class="lbl">Sedang dipinjam</div></div>
+      <div class="card"><div class="num">${d.overdue}</div><div class="lbl">Terlambat sekarang</div></div>
+      <div class="card"><div class="num">${rupiah(d.fineBilled)}</div><div class="lbl">Denda tertagih rentang</div></div>
+      <div class="card"><div class="num">${rupiah(d.finePaid)}</div><div class="lbl">Denda lunas rentang</div></div>
+      <div class="card"><div class="num">${rupiah(d.fineWaived)}</div><div class="lbl">Denda dibebaskan rentang</div></div>
+    </div>`)
+  fill('r-active', '/api/v1/reports/active-loans', (d) => loanTable(d.loans, 'Tidak ada pinjaman aktif dari rentang ini.') + `<p class="muted small">${d.total} pinjaman aktif.</p>`)
+  fill('r-overdue', '/api/v1/reports/overdue', (d) => loanTable(d.loans, 'Tidak ada yang terlambat.') + `<p class="muted small">${d.total} terlambat.</p>`)
+  fill('r-popular', '/api/v1/reports/popular', (d) => d.books.length ? `<div class="table-wrap"><table>
+      <thead><tr><th>Buku</th><th>Jenis</th><th>Kategori</th><th>Kali dipinjam</th></tr></thead>
+      <tbody>${d.books.map((b) => `<tr><td><strong>${esc(b.title)}</strong><br><span class="muted small">${esc(b.author ?? '—')}</span></td>
+        <td>${esc(b.collectionTypeName)}</td><td>${esc(b.categoryName ?? '—')}</td><td>${b.borrowed}</td></tr>`).join('')}</tbody></table></div>`
+    : '<p class="muted">Belum ada peminjaman dalam rentang ini.</p>')
+  fill('r-class', '/api/v1/reports/by-class', (d) => d.classes.length ? `<div class="table-wrap"><table>
+      <thead><tr><th>Kelas</th><th>Dipinjam</th><th>Dikembalikan</th><th>Terlambat sekarang</th></tr></thead>
+      <tbody>${d.classes.map((c) => `<tr><td><strong>${esc(c.className)}</strong></td><td>${c.borrowed}</td><td>${c.returned}</td>
+        <td>${c.overdue > 0 ? `<span class="err">${c.overdue}</span>` : '0'}</td></tr>`).join('')}</tbody></table></div>`
+    : '<p class="muted">Belum ada kelas tersinkronisasi.</p>')
+  fill('r-fines', '/api/v1/reports/fines', (d) => `
+    <p>Tertagih <strong>${rupiah(d.summary.tertagihTotal)}</strong> (${d.summary.tertagihCount}) ·
+       lunas <strong>${rupiah(d.summary.lunasTotal)}</strong> (${d.summary.lunasCount}) ·
+       dibebaskan <strong>${rupiah(d.summary.dibebaskanTotal)}</strong> (${d.summary.dibebaskanCount})</p>
+    ${d.fines.length ? `<div class="table-wrap"><table>
+      <thead><tr><th>Buku</th><th>Anggota</th><th>Kembali</th><th>Denda</th><th>Status</th></tr></thead>
+      <tbody>${d.fines.map((f) => `<tr><td><strong>${esc(f.title)}</strong><br><span class="muted small">${esc(f.barcode)}</span></td>
+        <td>${esc(f.memberName)}<br><span class="muted small">${esc(f.memberUsername ?? '—')}${f.className ? ` · ${esc(f.className)}` : ''}</span></td>
+        <td>${fmtDate(f.returnedAt)}</td><td>${rupiah(f.fineAmount)}</td>
+        <td>${f.finePaidAt ? '<span class="ok">lunas</span>' : f.fineWaivedAt ? `<span class="muted">dibebaskan${f.fineWaiveNote ? `: ${esc(f.fineWaiveNote)}` : ''}</span>` : '<span class="err">tertagih</span>'}</td></tr>`).join('')}</tbody></table></div>`
+      : '<p class="muted">Tidak ada denda dalam rentang ini.</p>'}`)
+  fill('r-collection', '/api/v1/reports/collection', (d) => {
+    const table = (title, rows) => `<h3>${title}</h3><div class="table-wrap"><table>
+      <thead><tr><th>Nama</th><th>Judul</th><th>Eksemplar</th><th>Tersedia</th><th>Dipinjam</th><th>Direservasi</th><th>Rusak</th><th>Hilang</th></tr></thead>
+      <tbody>${rows.map((r) => `<tr><td><strong>${esc(r.name)}</strong></td><td>${r.titles}</td><td>${r.copies}</td><td>${r.available}</td><td>${r.borrowed}</td><td>${r.reserved}</td><td>${r.damaged}</td><td>${r.lost}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">Kosong.</td></tr>'}</tbody></table></div>`
+    return table('Per jenis koleksi', d.byType) + table('Per kategori', d.byCategory)
+  })
+}
+
 // --- Anggota ---------------------------------------------------------------
 const memberState = { search: '', role: '', classId: '', status: 'active', page: 1 }
+let lastMembers = []
+function printMemberCard(m) {
+  const school = document.getElementById('school-name').textContent
+  const code = String(m.username ?? '')
+  const bars = [...code].map((ch) => `<i style="width:${(ch.charCodeAt(0) % 4) + 1}px"></i>`).join('')
+  const area = document.getElementById('print-area')
+  area.innerHTML = `<div class="member-card">
+    <div class="mc-school">${esc(school)} · Perpustakaan</div>
+    <div class="mc-name">${esc(m.fullName)}</div>
+    <div class="mc-meta">${esc(m.role)}${m.className ? ` · ${esc(m.className)}` : ''}</div>
+    <div class="bars">${bars}</div>
+    <div class="mc-code">${esc(code)}</div>
+    <div class="mc-meta">Kartu anggota — tunjukkan NIS/NIP ini di meja petugas.</div>
+  </div>`
+  window.print()
+}
 async function renderAnggota() {
   content.innerHTML = `
     <section class="panel">
@@ -967,12 +1096,16 @@ async function loadMembers() {
   })
   try {
     const d = await api(`/api/v1/members?${q}`)
+    lastMembers = d.members
     const rows = d.members.map((m) => {
       let action = ''
       if (me.role === 'admin' && m.status === 'active' && m.role !== 'admin') {
         action = m.roleOverride
           ? `<button class="btn btn-secondary btn-small" data-petugas="${m.id}:0">Lepas petugas</button>`
           : `<button class="btn btn-secondary btn-small" data-petugas="${m.id}:1">Jadikan petugas</button>`
+      }
+      if (isStaff() && m.username) {
+        action += ` <button class="btn btn-secondary btn-small" data-card="${m.id}">Kartu</button>`
       }
       return `<tr><td><strong>${esc(m.fullName)}</strong><br><span class="muted small">${esc(m.username ?? '—')}</span></td>
         <td>${esc(m.role)}${m.roleOverride ? ' <span class="badge badge-muted">lokal</span>' : ''}</td>
@@ -994,6 +1127,10 @@ async function loadMembers() {
       <p class="err" id="m-error"></p>`
     document.getElementById('m-prev')?.addEventListener('click', () => { memberState.page--; loadMembers() })
     document.getElementById('m-next')?.addEventListener('click', () => { memberState.page++; loadMembers() })
+    box.querySelectorAll('[data-card]').forEach((b) => b.addEventListener('click', () => {
+      const m = lastMembers.find((x) => x.id === Number(b.dataset.card))
+      if (m) printMemberCard(m)
+    }))
     box.querySelectorAll('[data-petugas]').forEach((b) => b.addEventListener('click', async () => {
       const [id, val] = b.dataset.petugas.split(':')
       b.disabled = true
@@ -1248,6 +1385,48 @@ async function pollSync(tries = 0) {
   if (current === 'pengaturan') renderSyncPanel()
 }
 
+// --- Lonceng notifikasi ------------------------------------------------------
+const bellBtn = document.getElementById('bell-btn')
+const notifPanel = document.getElementById('notif-panel')
+async function loadNotifBadge() {
+  if (!me) return
+  try {
+    const d = await api('/api/v1/my/notifications?pageSize=1')
+    const badge = document.getElementById('bell-badge')
+    badge.textContent = d.unread > 99 ? '99+' : String(d.unread)
+    badge.hidden = d.unread === 0
+  } catch { /* lonceng opsional */ }
+}
+async function loadNotifList() {
+  const list = document.getElementById('notif-list')
+  try {
+    const d = await api('/api/v1/my/notifications?pageSize=25')
+    list.innerHTML = d.notifications.length
+      ? d.notifications.map((n) => `<button class="notif-item ${n.isRead ? '' : 'unread'}" data-notif="${n.id}">
+          <strong>${esc(n.title)}</strong><span>${esc(n.body)}</span>
+          <span>${esc(new Date(n.createdAt).toLocaleString('id-ID'))}</span></button>`).join('')
+      : '<p>Belum ada notifikasi.</p>'
+    list.querySelectorAll('[data-notif]').forEach((b) => b.addEventListener('click', async () => {
+      await api(`/api/v1/my/notifications/${b.dataset.notif}/read`, { method: 'POST' }).catch(() => {})
+      b.classList.remove('unread')
+      loadNotifBadge()
+    }))
+  } catch (e) {
+    list.innerHTML = `<p class="err">${esc(e.message)}</p>`
+  }
+}
+bellBtn.addEventListener('click', () => {
+  const open = notifPanel.hidden
+  notifPanel.hidden = !open
+  bellBtn.setAttribute('aria-expanded', String(open))
+  if (open) loadNotifList()
+})
+document.getElementById('notif-read-all').addEventListener('click', async () => {
+  await api('/api/v1/my/notifications/read-all', { method: 'POST' }).catch(() => {})
+  loadNotifList()
+  loadNotifBadge()
+})
+
 // --- Pengalih aplikasi -------------------------------------------------------
 const appsBtn = document.getElementById('apps-btn')
 const appsPanel = document.getElementById('apps-panel')
@@ -1275,6 +1454,10 @@ appsBtn.addEventListener('click', async () => {
   }
 })
 document.addEventListener('click', (e) => {
+  if (!notifPanel.hidden && !notifPanel.contains(e.target) && !bellBtn.contains(e.target)) {
+    notifPanel.hidden = true
+    bellBtn.setAttribute('aria-expanded', 'false')
+  }
   if (!appsPanel.hidden && !appsPanel.contains(e.target) && e.target !== appsBtn) {
     appsPanel.hidden = true
     appsBtn.setAttribute('aria-expanded', 'false')
@@ -1304,6 +1487,8 @@ async function init() {
     document.getElementById('profile').textContent = `${me.fullName} · ${me.role}`
     document.getElementById('login-btn').hidden = true
     document.getElementById('logout-btn').hidden = false
+    bellBtn.hidden = false
+    loadNotifBadge()
     renderNav()
     showPage(current)
     const school = await api('/api/v1/school').catch(() => null)

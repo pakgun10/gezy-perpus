@@ -8,7 +8,39 @@ SSO dan data master dari GezyLogin (issuer
 Peran: `admin`, `petugas`, `guru`, `murid`.
 
 Rencana lengkap: `docs/RENCANA.md` (disetujui owner 2026-12-13).
-Deploy: `docs/DEPLOY.md`.
+Deploy: `docs/DEPLOY.md`. Pilot: `docs/PILOT.md`. Operasional: `docs/OPS.md`.
+
+## Status 0.5.0 — laporan, notifikasi, kesiapan pilot
+
+0.5.0 menutup tahapan rencana (0.1 fondasi, 0.2 sinkronisasi,
+0.3 katalog, 0.4 sirkulasi, 0.5 laporan + pilot):
+
+- Migrasi `005_notifications.sql`: `notifications` dengan
+  `dedup_key` unik per hari kalender Asia/Jakarta.
+- Pekerjaan berkala dalam aplikasi (tiap jam + saat server
+  mulai, idempoten, kegagalan satu tugas tidak menjatuhkan
+  server): lepas reservasi siap yang melewati `ready_until` ke
+  antrean berikutnya/tersedia, buat notifikasi jatuh tempo
+  H-2 s.d. hari-H, terlambat, dan reservasi siap, bersihkan
+  sesi + `login_states` kedaluwarsa. Log hanya jumlah.
+- API laporan khusus admin/petugas (guru 403, murid 403):
+  ringkasan, pinjaman aktif, terlambat, buku terpopuler,
+  sirkulasi per kelas (enrolmen aktif), denda
+  tertagih/lunas/dibebaskan, koleksi per jenis + kategori.
+  Semua rentang tanggal dari-sampai (bawaan bulan berjalan
+  Asia/Jakarta), daftar berpaginasi, unduh CSV tiap laporan.
+- API notifikasi milik sendiri + lonceng topbar dengan badge
+  dan panel (tandai dibaca satu/semua).
+- UI Laporan asli menggantikan placeholder: pemilih rentang,
+  kartu ringkasan, tabel tiap laporan, tombol CSV. Kartu
+  anggota sederhana (NIS/NIP) dicetak dari Anggota oleh
+  admin/petugas untuk pilot.
+- `docs/PILOT.md` daftar periksa pilot satu kelas dan
+  `docs/OPS.md` operasional ringkas (backup mysqldump harian,
+  cek `/health`, rollback commit).
+- Tes unit tanpa MariaDB: dedup notifikasi, pelepasan reservasi
+  kedaluwarsa, rentang tanggal, CSV + ringkasan denda, urutan
+  per kelas, otorisasi laporan murid/guru 403, notifikasi saya.
 
 ## Status 0.4.0 — sirkulasi
 
@@ -124,9 +156,10 @@ Belum terverifikasi live: sinkronisasi Directory, nama sekolah
 pusat, dan pengalih aplikasi menunggu klien `perpus` dijadikan
 confidential + secret diisi (urutan di `docs/DEPLOY.md` — deploy
 0.2.0 dulu, jangan dibalik) dan migrasi 002 dijalankan di VPS.
-Katalog 0.3.0 dan sirkulasi 0.4.0 menunggu deploy + migrasi
-003/004 di VPS; transaksi sirkulasi belum diuji terhadap
-MariaDB sungguhan (tes unit tanpa DB).
+Katalog 0.3.0, sirkulasi 0.4.0, dan laporan/notifikasi 0.5.0
+menunggu deploy + migrasi 003/004/005 di VPS; transaksi
+sirkulasi, pekerjaan berkala, dan agregasi laporan belum diuji
+terhadap MariaDB sungguhan (tes unit tanpa DB).
 
 ## Menjalankan
 

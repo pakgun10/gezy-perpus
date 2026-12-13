@@ -6,6 +6,7 @@ import { loadConfig, loadGezyLoginConfig } from './config.js'
 import { createPool } from './db/pool.js'
 import { createApiApp } from './http/api-routes.js'
 import { createAuthApp } from './http/auth-routes.js'
+import { startPeriodicJobs } from './jobs/periodic.js'
 import { SCHOOL_NAME_TTL_MS, SchoolNameService } from './school/school-name.js'
 import { startServer } from './server.js'
 
@@ -35,5 +36,10 @@ const apiApp = createApiApp(pool, {
 	schoolName,
 })
 const staticDir = join(dirname(fileURLToPath(import.meta.url)), '..')
+
+// Pekerjaan berkala 0.5.0: lepas reservasi kedaluwarsa,
+// notifikasi jatuh tempo/terlambat/reservasi siap, bersihkan
+// sesi kedaluwarsa. Idempoten, kegagalan tidak menjatuhkan server.
+startPeriodicJobs(pool)
 
 startServer(config, pool, authApp, { staticDir, apiApp })

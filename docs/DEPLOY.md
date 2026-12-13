@@ -183,6 +183,29 @@ Uji alur meja petugas: cari anggota (nama/NIS/NIP), pinjamkan
 barcode, kembalikan, perpanjang, dan reservasi dari Katalog
 saat eksemplar habis.
 
+## 10. Update ke 0.5.0 (laporan + notifikasi + pilot)
+
+```bash
+cd /srv/gezyperpus
+git pull
+bun install --frozen-lockfile
+bun run migrate
+sudo systemctl restart gezyperpus
+curl -s https://perpus.pakgun.web.id/health
+```
+
+`/health` harus menjawab versi `0.5.0`. Migrasi 005 membuat
+tabel `notifications`. Pekerjaan berkala berjalan sendiri di
+dalam aplikasi (tiap jam + saat server mulai): reservasi siap
+kedaluwarsa dilepas, notifikasi jatuh tempo/terlambat/reservasi
+siap dibuat tanpa dobel per hari, sesi kedaluwarsa dibersihkan.
+Menu Laporan (admin/petugas) menampilkan ringkasan, pinjaman
+aktif, terlambat, buku terpopuler, sirkulasi per kelas, denda,
+dan koleksi, dengan rentang tanggal dan unduh CSV. Lonceng di
+topbar menampilkan notifikasi anggota yang login. Pilot satu
+kelas mengikuti `docs/PILOT.md`; operasional harian
+`docs/OPS.md`.
+
 ## Update berikutnya
 
 ```bash
