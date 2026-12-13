@@ -139,7 +139,7 @@ main{padding:22px 16px 96px}
   </main>
   <footer class="footer">
     <div id="footer-text">© 2026 GezyTech App · Dikembangkan oleh PakGun</div>
-    <div>Versi 0.5.1</div>
+    <div>Versi 0.5.2</div>
   </footer>
 </div>
 <nav class="bottom-nav" id="bottom-nav" aria-label="Navigasi bawah"></nav>
@@ -206,7 +206,7 @@ function renderPlaceholder(id) {
 }
 async function renderBeranda() {
   if (!me) {
-    content.innerHTML = `<section class="panel"><span class="badge">Gezy-Perpus 0.5.1</span>
+    content.innerHTML = `<section class="panel"><span class="badge">Gezy-Perpus 0.5.2</span>
       <p>Masuk dengan GezyLogin untuk melihat ringkasan anggota dan status sinkronisasi.</p>
       <p><a class="btn btn-primary" href="/auth/sso/start">Masuk dengan GezyLogin</a></p></section>`
     return
@@ -216,7 +216,7 @@ async function renderBeranda() {
     const d = await api('/api/v1/dashboard')
     const last = d.lastSync
     const lastText = last
-      ? `${esc(last.mode)} · ${esc(last.status)} · ${esc(new Date(last.startedAt).toLocaleString('id-ID'))}`
+      ? `${esc(last.mode)} · ${esc(last.status)} · ${esc(fmtDateTime(last.startedAt))}`
       : 'belum pernah sinkronisasi'
     content.innerHTML = `
       <div class="cards">
@@ -256,6 +256,7 @@ const catalogState = { q: '', categoryId: '', collectionTypeId: '', availability
 let catalogTypes = []
 let catalogCategories = []
 const canWriteCatalog = () => me && ['admin', 'petugas'].includes(me.role)
+function fmtDateTime(iso) { return iso ? new Date(iso).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) : '—' }
 const rupiah = (n) => `Rp${Number(n).toLocaleString('id-ID')}`
 
 async function loadCatalogRefs() {
@@ -1364,7 +1365,7 @@ async function renderSyncPanel() {
     const d = await api('/api/v1/admin/sync')
     const runs = d.runs.map((r) => `
       <details>
-        <summary>#${r.id} · ${esc(r.mode)} · ${esc(r.status)} · ${esc(new Date(r.startedAt).toLocaleString('id-ID'))}</summary>
+        <summary>#${r.id} · ${esc(r.mode)} · ${esc(r.status)} · ${esc(fmtDateTime(r.startedAt))}</summary>
         ${reportHtml(r)}
       </details>`).join('')
     syncBox.innerHTML = `
@@ -1440,7 +1441,7 @@ async function loadNotifList() {
     list.innerHTML = d.notifications.length
       ? d.notifications.map((n) => `<button class="notif-item ${n.isRead ? '' : 'unread'}" data-notif="${n.id}">
           <strong>${esc(n.title)}</strong><span>${esc(n.body)}</span>
-          <span>${esc(new Date(n.createdAt).toLocaleString('id-ID'))}</span></button>`).join('')
+          <span>${esc(fmtDateTime(n.createdAt))}</span></button>`).join('')
       : '<p>Belum ada notifikasi.</p>'
     list.querySelectorAll('[data-notif]').forEach((b) => b.addEventListener('click', async () => {
       await api(`/api/v1/my/notifications/${b.dataset.notif}/read`, { method: 'POST' }).catch(() => {})

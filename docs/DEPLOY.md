@@ -223,6 +223,27 @@ punya isian Jumlah eksemplar + Awalan barcode (mis.
 `PAKET-MAT7` → `PAKET-MAT7-001` … berurutan, melanjutkan nomor
 yang sudah ada); detail buku punya Tambah eksemplar massal.
 
+## 12. Update ke 0.5.2 (perbaikan zona waktu)
+
+Tanpa migrasi baru. Pool memaku `time_zone` sesi MariaDB ke
+UTC; sebelum ini waktu sinkronisasi tampil +7 jam di Beranda
+dan riwayat. Baris lama yang ditulis `NOW()`/`CURRENT_TIMESTAMP`
+(sync_runs, notifikasi, katalog) tersimpan benar dan langsung
+tampil benar sesudah update; sesi login lama bisa kedaluwarsa
+lebih cepat sekali ini — masuk lagi saja.
+
+```bash
+cd /srv/gezyperpus
+git pull
+bun install --frozen-lockfile
+sudo systemctl restart gezyperpus
+curl -s https://perpus.pakgun.web.id/health
+```
+
+`/health` harus menjawab versi `0.5.2`, dan waktu sinkronisasi
+terakhir di Beranda harus sama dengan jam dinding WIB saat
+sinkronisasi berjalan.
+
 ## Update berikutnya
 
 ```bash

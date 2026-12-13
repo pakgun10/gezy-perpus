@@ -10,6 +10,17 @@ Peran: `admin`, `petugas`, `guru`, `murid`.
 Rencana lengkap: `docs/RENCANA.md` (disetujui owner 2026-12-13).
 Deploy: `docs/DEPLOY.md`. Pilot: `docs/PILOT.md`. Operasional: `docs/OPS.md`.
 
+## Status 0.5.2 — perbaikan zona waktu
+
+Waktu sinkronisasi sempat tampil +7 jam (selesai 22.35 WIB
+tampil 05.35 keesokan hari): `timezone: 'Z'` mysql2 hanya
+konversi sisi klien, sedangkan sesi MariaDB mengikuti zona
+server Asia/Jakarta sehingga TIMESTAMP kembali sebagai jam
+dinding Jakarta lalu dibaca sebagai UTC. Pool kini memaku
+`SET time_zone = '+00:00'` pada tiap koneksi; instant disimpan
+UTC, API mengirim ISO UTC, UI memformat Asia/Jakarta sekali
+(`src/time.ts`).
+
 ## Status 0.5.1 — jumlah eksemplar massal
 
 Formulir Tambah buku kini punya isian Jumlah eksemplar
