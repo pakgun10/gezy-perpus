@@ -257,6 +257,76 @@ export function validateCopy(body: unknown): CopyInput {
 	}
 }
 
+// --- Eksemplar massal (0.5.1) ------------------------------------------------
+
+export interface BulkCopiesInput {
+	count: number
+	barcodePrefix: string | null
+}
+
+export const MAX_BULK_COPIES = 500
+
+/**
+ * Validasi tambah eksemplar massal: jumlah 1–500, awalan barcode
+ * opsional hanya huruf/angka/strip (maks 20, tidak diawali/
+ * diakhiri strip). Awalan kosong = pola otomatis BK<id buku>.
+ */
+export function validateBulkCopies(body: unknown): BulkCopiesInput {
+	if (!isRecord(body)) {
+		throw new ValidationError('Isi eksemplar massal tidak sah')
+	}
+	const count = reqInt(body, 'count', 'Jumlah eksemplar', 1, MAX_BULK_COPIES)
+	const barcodePrefix = optString(body, 'barcodePrefix', 'Awalan barcode', 20)
+	if (
+		barcodePrefix !== null &&
+		!/^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/.test(barcodePrefix)
+	) {
+		throw new ValidationError(
+			'Awalan barcode hanya huruf, angka, dan tanda hubung',
+		)
+	}
+	return { count, barcodePrefix }
+}
+
+/** Ambil `copies` opsional dari isi POST /books; null bila absen. */
+export function parseBulkCopies(body: unknown): BulkCopiesInput | null {
+	if (!isRecord(body) || body.copies === undefined || body.copies === null) {
+		return null
+	}
+	return validateBulkCopies(body.copies)
+}
+
+function escapeRegExp(text: string): string {
+	return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * Rencanakan daftar barcode massal <awalan>-001, -002, … Nomor
+ * urut melanjutkan nomor terbesar dari barcode berawalan sama yang
+ * sudah ada (tidak peka huruf, mengikuti kolasi MariaDB), supaya
+ * menambah stok judul yang sama tidak bentrok. Awalan kosong
+ * memakai BK<id buku>. Fungsi murni; bentrok balapan antarpetugas
+ * tetap ditangkap unik barcode di DB dan membatalkan transaksi.
+ */
+export function planBulkBarcodes(input: {
+	count: number
+	barcodePrefix: string | null
+	bookId: number
+	existingBarcodes: readonly string[]
+}): string[] {
+	const prefix = input.barcodePrefix ?? `BK${input.bookId}`
+	const pattern = new RegExp(`^${escapeRegExp(prefix)}-(\\d+)$`, 'i')
+	let next = 1
+	for (const barcode of input.existingBarcodes) {
+		const match = pattern.exec(barcode)
+		if (match) next = Math.max(next, Number(match[1]) + 1)
+	}
+	return Array.from({ length: input.count }, (_, i) => {
+		const seq = String(next + i).padStart(3, '0')
+		return `${prefix}-${seq}`
+	})
+}
+
 export interface BookSearch {
 	q: string
 	categoryId: number | null

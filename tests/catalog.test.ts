@@ -6,9 +6,12 @@ import {
 	bookSearchWhere,
 	csvEscape,
 	parseBookSearch,
+	parseBulkCopies,
 	parseCsv,
+	planBulkBarcodes,
 	planImport,
 	validateBook,
+	validateBulkCopies,
 	validateCollectionType,
 	validateCopy,
 } from '../src/catalog/catalog.js'
@@ -90,6 +93,86 @@ describe('validasi buku dan eksemplar', () => {
 		expect(() =>
 			validateCopy({ barcode: 'PKT-001', condition: 'sobek' }),
 		).toThrow()
+	})
+})
+
+describe('eksemplar massal', () => {
+	test('count 1 dan 30 dengan awalan PAKET-MAT7', () => {
+		expect(
+			planBulkBarcodes({
+				count: 1,
+				barcodePrefix: 'PAKET-MAT7',
+				bookId: 9,
+				existingBarcodes: [],
+			}),
+		).toEqual(['PAKET-MAT7-001'])
+		const thirty = planBulkBarcodes({
+			count: 30,
+			barcodePrefix: 'PAKET-MAT7',
+			bookId: 9,
+			existingBarcodes: [],
+		})
+		expect(thirty).toHaveLength(30)
+		expect(thirty[0]).toBe('PAKET-MAT7-001')
+		expect(thirty[29]).toBe('PAKET-MAT7-030')
+	})
+
+	test('nomor urut melanjutkan barcode berawalan sama yang ada', () => {
+		const barcodes = planBulkBarcodes({
+			count: 3,
+			barcodePrefix: 'PAKET-MAT7',
+			bookId: 9,
+			existingBarcodes: [
+				'PAKET-MAT7-001',
+				'paket-mat7-030',
+				'PAKET-MAT7-ABC',
+				'PAKET-MAT8-099',
+				'LAIN-500',
+			],
+		})
+		expect(barcodes).toEqual([
+			'PAKET-MAT7-031',
+			'PAKET-MAT7-032',
+			'PAKET-MAT7-033',
+		])
+	})
+
+	test('awalan kosong pola BK<id buku>, lanjut dari yang ada', () => {
+		expect(
+			planBulkBarcodes({
+				count: 2,
+				barcodePrefix: null,
+				bookId: 42,
+				existingBarcodes: ['BK42-007', 'BK420-099'],
+			}),
+		).toEqual(['BK42-008', 'BK42-009'])
+	})
+
+	test('validasi jumlah 1–500 dan awalan aman', () => {
+		expect(validateBulkCopies({ count: 30 })).toEqual({
+			count: 30,
+			barcodePrefix: null,
+		})
+		expect(
+			validateBulkCopies({ count: '500', barcodePrefix: ' PAKET-MAT7 ' }),
+		).toEqual({ count: 500, barcodePrefix: 'PAKET-MAT7' })
+		expect(() => validateBulkCopies({ count: 0 })).toThrow()
+		expect(() => validateBulkCopies({ count: 501 })).toThrow()
+		expect(() => validateBulkCopies({ count: 2.5 })).toThrow()
+		expect(() => validateBulkCopies({})).toThrow()
+		expect(() =>
+			validateBulkCopies({ count: 1, barcodePrefix: 'PAKET MAT7' }),
+		).toThrow()
+		expect(() =>
+			validateBulkCopies({ count: 1, barcodePrefix: '-PAKET' }),
+		).toThrow()
+		expect(() =>
+			validateBulkCopies({ count: 1, barcodePrefix: 'A'.repeat(21) }),
+		).toThrow()
+		// copies opsional di POST /books: absen = perilaku lama.
+		expect(parseBulkCopies({ title: 'Buku' })).toBeNull()
+		expect(parseBulkCopies({ copies: { count: 2 } })?.count).toBe(2)
+		expect(() => parseBulkCopies({ copies: { count: 0 } })).toThrow()
 	})
 })
 
@@ -255,6 +338,18 @@ function makeApp() {
 			writes.push(sql)
 			return [{ affectedRows: 1, insertId: 99 }]
 		},
+		getConnection: async () => ({
+			beginTransaction: async () => {},
+			commit: async () => {},
+			rollback: async () => {},
+			release: () => {},
+			query: async (sql: string) => {
+				if (sql.includes('FOR UPDATE')) return [[{ id: 7 }]]
+				if (sql.includes('barcode LIKE')) return [[]]
+				writes.push(sql)
+				return [{ affectedRows: 1, insertId: 99 }]
+			},
+		}),
 	} as unknown as DbPool
 	const sessions = {
 		resolveSession: async (request: Request) => {
@@ -348,6 +443,59 @@ describe('otorisasi katalog', () => {
 			),
 		)
 		expect(invalid.status).toBe(400)
+	})
+
+	test('eksemplar massal: murid/guru 403, petugas 201', async () => {
+		const { app, writes } = makeApp()
+		const bulk = { count: 3, barcodePrefix: 'PAKET-MAT7' }
+		expect(
+			(await app.handle(req('/api/v1/books/7/copies/bulk', 4, json(bulk))))
+				.status,
+		).toBe(403)
+		expect(
+			(await app.handle(req('/api/v1/books/7/copies/bulk', 3, json(bulk))))
+				.status,
+		).toBe(403)
+		const added = await app.handle(
+			req('/api/v1/books/7/copies/bulk', 2, json(bulk)),
+		)
+		expect(added.status).toBe(201)
+		const addedBody = (await added.json()) as {
+			copiesCreated: number
+			barcodes: string[]
+		}
+		expect(addedBody.copiesCreated).toBe(3)
+		expect(addedBody.barcodes).toEqual([
+			'PAKET-MAT7-001',
+			'PAKET-MAT7-002',
+			'PAKET-MAT7-003',
+		])
+		// Jumlah tidak sah ditolak sebelum menulis.
+		expect(
+			(
+				await app.handle(
+					req('/api/v1/books/7/copies/bulk', 2, json({ count: 501 })),
+				)
+			).status,
+		).toBe(400)
+		// Tambah buku sekalian eksemplar: awalan kosong pola BK<id>.
+		const created = await app.handle(
+			req(
+				'/api/v1/books',
+				2,
+				json({
+					title: 'Matematika VII',
+					collectionTypeId: 2,
+					copies: { count: 2 },
+				}),
+			),
+		)
+		expect(created.status).toBe(201)
+		const createdBody = (await created.json()) as { barcodes: string[] }
+		expect(createdBody.barcodes).toEqual(['BK99-001', 'BK99-002'])
+		expect(writes.filter((q) => q.includes('INSERT INTO copies'))).toHaveLength(
+			2,
+		)
 	})
 
 	test('impor CSV simulasi lewat unggahan berkas tidak menulis', async () => {

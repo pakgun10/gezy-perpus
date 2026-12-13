@@ -10,6 +10,19 @@ Peran: `admin`, `petugas`, `guru`, `murid`.
 Rencana lengkap: `docs/RENCANA.md` (disetujui owner 2026-12-13).
 Deploy: `docs/DEPLOY.md`. Pilot: `docs/PILOT.md`. Operasional: `docs/OPS.md`.
 
+## Status 0.5.1 — jumlah eksemplar massal
+
+Formulir Tambah buku kini punya isian Jumlah eksemplar
+(1–500, bawaan 1) dan Awalan barcode opsional: buku dan
+eksemplarnya dibuat dalam satu transaksi, barcode berurutan
+`<awalan>-001`, `-002`, … melanjutkan nomor awalan yang sama
+yang sudah ada; awalan kosong memakai pola `BK<id buku>-001`, …
+Detail buku punya tombol Tambah eksemplar massal untuk menambah
+stok judul yang sudah ada. API: `POST /api/v1/books` menerima
+`copies: {count, barcodePrefix}` opsional, dan
+`POST /api/v1/books/:id/copies/bulk`. Barcode bentrok
+membatalkan seluruh transaksi.
+
 ## Status 0.5.0 — laporan, notifikasi, kesiapan pilot
 
 0.5.0 menutup tahapan rencana (0.1 fondasi, 0.2 sinkronisasi,

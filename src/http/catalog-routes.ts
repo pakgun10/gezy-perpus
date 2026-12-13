@@ -9,20 +9,34 @@
  * kondisi 'baik'. Eksemplar dipinjam/direservasi tidak bisa
  * dihapus; status 'dipinjam' tidak bisa diset manual (itu wilayah
  * sirkulasi 0.4.0).
+ *
+ * 0.5.1: tambah buku boleh sekalian jumlah eksemplar massal
+ * (copies: {count, barcodePrefix}) dalam satu transaksi, dan
+ * POST /books/:id/copies/bulk menambah stok judul yang sudah ada.
+ * Barcode <awalan>-001… melanjutkan nomor awalan yang sama;
+ * awalan kosong = BK<id buku>-001…
  */
 
 import { Elysia } from 'elysia'
-import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
+import type {
+	PoolConnection,
+	ResultSetHeader,
+	RowDataPacket,
+} from 'mysql2/promise'
 import type { Role } from '../auth/gezylogin.js'
 import type { SessionService } from '../auth/sessions.js'
 import {
 	type BookInput,
+	type BulkCopiesInput,
 	bookSearchWhere,
 	type CollectionTypeInput,
 	csvEscape,
 	parseBookSearch,
+	parseBulkCopies,
+	planBulkBarcodes,
 	planImport,
 	validateBook,
+	validateBulkCopies,
 	validateCollectionType,
 	validateCopy,
 } from '../catalog/catalog.js'
@@ -245,6 +259,57 @@ function mapCopy(r: CopyRow) {
 	}
 }
 
+async function withTransaction<T>(
+	pool: DbPool,
+	work: (conn: PoolConnection) => Promise<T>,
+): Promise<T> {
+	const conn = await pool.getConnection()
+	try {
+		await conn.beginTransaction()
+		const result = await work(conn)
+		await conn.commit()
+		return result
+	} catch (error) {
+		await conn.rollback()
+		throw error
+	} finally {
+		conn.release()
+	}
+}
+
+/**
+ * Buat eksemplar massal dalam transaksi pemanggil: nomor urut
+ * barcode melanjutkan awalan yang sama yang sudah ada, lalu satu
+ * INSERT banyak baris. Bentrok unik (balapan petugas lain)
+ * melempar ER_DUP_ENTRY dan pemanggil membatalkan seluruh
+ * transaksi — tidak ada buku/eksemplar setengah jadi.
+ */
+async function insertBulkCopies(
+	conn: PoolConnection,
+	bookId: number,
+	input: BulkCopiesInput,
+): Promise<string[]> {
+	const prefix = input.barcodePrefix ?? `BK${bookId}`
+	const [rows] = await conn.query<(RowDataPacket & { barcode: string })[]>(
+		'SELECT barcode FROM copies WHERE barcode LIKE ?',
+		[`${prefix}-%`],
+	)
+	const barcodes = planBulkBarcodes({
+		count: input.count,
+		barcodePrefix: input.barcodePrefix,
+		bookId,
+		existingBarcodes: rows.map((r) => r.barcode),
+	})
+	const values = barcodes.map(() => "(?, ?, 'baik', 'tersedia')").join(', ')
+	const params = barcodes.flatMap((barcode) => [bookId, barcode])
+	await conn.query<ResultSetHeader>(
+		`INSERT INTO copies (book_id, barcode, \`condition\`, status)
+		 VALUES ${values}`,
+		params,
+	)
+	return barcodes
+}
+
 export function createCatalogApp(pool: DbPool, sessions: SessionService) {
 	const principal = (request: Request) =>
 		resolvePrincipal(pool, sessions, request)
@@ -452,15 +517,46 @@ export function createCatalogApp(pool: DbPool, sessions: SessionService) {
 			.post('/api/v1/books', async ({ request, body, set }) => {
 				await writer(request)
 				const input = validateBook(body)
+				const bulk = parseBulkCopies(body)
 				await assertBookRefs(pool, input)
-				const [result] = await pool.query<ResultSetHeader>(
-					`INSERT INTO books (${BOOK_COLUMNS})
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-					bookParams(input),
-				)
-				set.status = 201
-				const row = await getBook(pool, result.insertId)
-				return { book: row ? mapBook(row) : null }
+				if (bulk === null) {
+					const [result] = await pool.query<ResultSetHeader>(
+						`INSERT INTO books (${BOOK_COLUMNS})
+					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+						bookParams(input),
+					)
+					set.status = 201
+					const row = await getBook(pool, result.insertId)
+					return { book: row ? mapBook(row) : null }
+				}
+				// Buku + eksemplar massal satu transaksi: barcode
+				// bentrok membatalkan semuanya, tidak ada buku
+				// setengah jadi tanpa eksemplar.
+				try {
+					const created = await withTransaction(pool, async (conn) => {
+						const [result] = await conn.query<ResultSetHeader>(
+							`INSERT INTO books (${BOOK_COLUMNS})
+						 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+							bookParams(input),
+						)
+						const barcodes = await insertBulkCopies(conn, result.insertId, bulk)
+						return { bookId: result.insertId, barcodes }
+					})
+					set.status = 201
+					const row = await getBook(pool, created.bookId)
+					return {
+						book: row ? mapBook(row) : null,
+						copiesCreated: created.barcodes.length,
+						barcodes: created.barcodes,
+					}
+				} catch (error) {
+					if (isDuplicate(error)) {
+						throw new ConflictError(
+							'Barcode bentrok dengan eksemplar yang sudah ada; buku tidak dibuat. Coba lagi atau ganti awalan barcode.',
+						)
+					}
+					throw error
+				}
 			})
 			.get('/api/v1/books/:id', async ({ request, params }) => {
 				await principal(request)
@@ -555,6 +651,42 @@ export function createCatalogApp(pool: DbPool, sessions: SessionService) {
 						if (isDuplicate(error)) {
 							throw new ConflictError(
 								`Barcode sudah dipakai eksemplar lain: ${input.barcode}`,
+							)
+						}
+						throw error
+					}
+				},
+			)
+			.post(
+				'/api/v1/books/:id/copies/bulk',
+				async ({ request, params, body, set }) => {
+					await writer(request)
+					const bookId = idParam(params.id, 'buku')
+					const input = validateBulkCopies(body)
+					try {
+						const barcodes = await withTransaction(pool, async (conn) => {
+							// Kunci baris buku: tambah massal bersamaan
+							// untuk judul yang sama antre, nomor urut
+							// tidak dihitung dari potret yang sama.
+							const [rows] = await conn.query<
+								(RowDataPacket & { id: number })[]
+							>('SELECT id FROM books WHERE id = ? FOR UPDATE', [bookId])
+							if (rows[0] === undefined) {
+								throw new NotFoundError('Buku tidak ditemukan')
+							}
+							return insertBulkCopies(conn, bookId, input)
+						})
+						set.status = 201
+						const row = await getBook(pool, bookId)
+						return {
+							book: row ? mapBook(row) : null,
+							copiesCreated: barcodes.length,
+							barcodes,
+						}
+					} catch (error) {
+						if (isDuplicate(error)) {
+							throw new ConflictError(
+								'Barcode bentrok dengan eksemplar yang sudah ada; tidak ada eksemplar ditambah. Coba lagi atau ganti awalan barcode.',
 							)
 						}
 						throw error

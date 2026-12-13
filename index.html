@@ -139,7 +139,7 @@ main{padding:22px 16px 96px}
   </main>
   <footer class="footer">
     <div id="footer-text">© 2026 GezyTech App · Dikembangkan oleh PakGun</div>
-    <div>Versi 0.5.0</div>
+    <div>Versi 0.5.1</div>
   </footer>
 </div>
 <nav class="bottom-nav" id="bottom-nav" aria-label="Navigasi bawah"></nav>
@@ -206,7 +206,7 @@ function renderPlaceholder(id) {
 }
 async function renderBeranda() {
   if (!me) {
-    content.innerHTML = `<section class="panel"><span class="badge">Gezy-Perpus 0.5.0</span>
+    content.innerHTML = `<section class="panel"><span class="badge">Gezy-Perpus 0.5.1</span>
       <p>Masuk dengan GezyLogin untuk melihat ringkasan anggota dan status sinkronisasi.</p>
       <p><a class="btn btn-primary" href="/auth/sso/start">Masuk dengan GezyLogin</a></p></section>`
     return
@@ -436,6 +436,9 @@ function renderBookForm(book) {
       <label>Lokasi rak<input name="shelfLocation" maxlength="100" value="${v('shelfLocation')}"></label>
       <label>URL cover<input name="coverUrl" maxlength="500" value="${v('coverUrl')}"></label>
       <label class="wide">Deskripsi<textarea name="description" rows="3" maxlength="5000">${v('description')}</textarea></label>
+      ${book ? '' : `<label>Jumlah eksemplar *<input name="copyCount" type="number" min="1" max="500" step="1" value="1" required></label>
+      <label>Awalan barcode<input name="copyBarcodePrefix" maxlength="20" pattern="[A-Za-z0-9]+(-[A-Za-z0-9]+)*" placeholder="mis. PAKET-MAT7">
+      <span class="muted small">Barcode dibuat berurutan: PAKET-MAT7-001, -002, … Kosongkan untuk pola otomatis BK&lt;id buku&gt;-001, …</span></label>`}
     </div>
     <p class="err" id="book-error"></p>
     <div class="form-actions">
@@ -450,6 +453,14 @@ function renderBookForm(book) {
     data.year = data.year === '' ? null : Number(data.year)
     data.categoryId = data.categoryId === '' ? null : Number(data.categoryId)
     data.collectionTypeId = Number(data.collectionTypeId)
+    if (!book) {
+      data.copies = {
+        count: Number(data.copyCount),
+        barcodePrefix: data.copyBarcodePrefix?.trim() || null,
+      }
+      delete data.copyCount
+      delete data.copyBarcodePrefix
+    }
     try {
       const d = book
         ? await api(`/api/v1/books/${book.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })
@@ -507,6 +518,14 @@ async function renderBookDetail(id) {
         <button class="btn btn-primary btn-small" type="submit">+ Tambah eksemplar</button>
         <button class="btn btn-secondary btn-small" type="button" id="print-labels">Cetak label terpilih</button>
         <button class="btn btn-secondary btn-small" type="button" id="print-all-labels">Cetak semua label buku ini</button>
+      </div></form>
+      <form id="bulk-copy-form"><div class="form-grid">
+        <label>Jumlah eksemplar massal *<input name="count" type="number" min="1" max="500" step="1" value="1" required></label>
+        <label>Awalan barcode<input name="barcodePrefix" maxlength="20" pattern="[A-Za-z0-9]+(-[A-Za-z0-9]+)*" placeholder="mis. PAKET-MAT7">
+        <span class="muted small">Nomor urut melanjutkan barcode berawalan sama yang sudah ada. Kosongkan untuk pola BK${book.id}-001, …</span></label>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-primary btn-small" type="submit">+ Tambah eksemplar massal</button>
       </div></form>` : ''}
     </section>`
     box.scrollIntoView({ behavior: 'smooth' })
@@ -548,6 +567,23 @@ async function renderBookDetail(id) {
       if (data.acquiredAt === '') data.acquiredAt = null
       try {
         await api(`/api/v1/books/${id}/copies`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })
+        loadBooks()
+        renderBookDetail(id)
+      } catch (err) {
+        document.getElementById('copy-error').textContent = err.message
+      }
+    })
+    document.getElementById('bulk-copy-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault()
+      const data = Object.fromEntries(new FormData(e.target).entries())
+      try {
+        await api(`/api/v1/books/${id}/copies/bulk`, {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            count: Number(data.count),
+            barcodePrefix: data.barcodePrefix?.trim() || null,
+          }),
+        })
         loadBooks()
         renderBookDetail(id)
       } catch (err) {

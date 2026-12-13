@@ -206,6 +206,23 @@ topbar menampilkan notifikasi anggota yang login. Pilot satu
 kelas mengikuti `docs/PILOT.md`; operasional harian
 `docs/OPS.md`.
 
+## 11. Update ke 0.5.1 (jumlah eksemplar massal)
+
+Tanpa migrasi baru:
+
+```bash
+cd /srv/gezyperpus
+git pull
+bun install --frozen-lockfile
+sudo systemctl restart gezyperpus
+curl -s https://perpus.pakgun.web.id/health
+```
+
+`/health` harus menjawab versi `0.5.1`. Formulir Tambah buku
+punya isian Jumlah eksemplar + Awalan barcode (mis.
+`PAKET-MAT7` → `PAKET-MAT7-001` … berurutan, melanjutkan nomor
+yang sudah ada); detail buku punya Tambah eksemplar massal.
+
 ## Update berikutnya
 
 ```bash
