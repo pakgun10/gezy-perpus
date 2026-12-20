@@ -139,7 +139,7 @@ main{padding:22px 16px 96px}
   </main>
   <footer class="footer">
     <div id="footer-text">© 2026 GezyTech App · Dikembangkan oleh PakGun</div>
-    <div>Versi 0.5.2</div>
+    <div>Versi 0.6.0</div>
   </footer>
 </div>
 <nav class="bottom-nav" id="bottom-nav" aria-label="Navigasi bawah"></nav>
@@ -154,6 +154,7 @@ const MENUS = [
   { id: 'pengaturan', label: 'Pengaturan', icon: '⚙', title: 'Pengaturan', sub: 'Sinkronisasi data master dan aturan sirkulasi.' },
 ]
 let me = null
+let schoolInfo = null
 let current = 'beranda'
 const content = document.getElementById('page-content')
 
@@ -206,7 +207,7 @@ function renderPlaceholder(id) {
 }
 async function renderBeranda() {
   if (!me) {
-    content.innerHTML = `<section class="panel"><span class="badge">Gezy-Perpus 0.5.2</span>
+    content.innerHTML = `<section class="panel"><span class="badge">Gezy-Perpus 0.6.0</span>
       <p>Masuk dengan GezyLogin untuk melihat ringkasan anggota dan status sinkronisasi.</p>
       <p><a class="btn btn-primary" href="/auth/sso/start">Masuk dengan GezyLogin</a></p></section>`
     return
@@ -1084,6 +1085,7 @@ function printMemberCard(m) {
 }
 async function renderAnggota() {
   content.innerHTML = `
+    <div id="m-saklar"></div>
     <section class="panel">
       <div class="controls">
         <input type="search" id="m-search" placeholder="Cari nama atau username…" value="${esc(memberState.search)}">
@@ -1100,6 +1102,16 @@ async function renderAnggota() {
       </div>
       <div id="m-result"><p class="muted">Memuat anggota…</p></div>
     </section>`
+  // Saklar kelola lokal baca-saja dari GezyLogin (0.6.0): anggota
+  // hanya dari pusat, jadi tidak ada form yang dikunci; banner ini
+  // menampilkan keadaannya. Flag petugas murni lokal tetap boleh.
+  api('/api/v1/school').then((school) => {
+    schoolInfo = school
+    const box = document.getElementById('m-saklar')
+    if (box && school?.localMasterManagement === false) {
+      box.innerHTML = `<section class="panel"><p>Kelola pengguna &amp; kelas lokal sedang <strong>baca-saja</strong>: daftar anggota di bawah hanya untuk dilihat. Data master dikelola di Panel Admin GezyLogin lalu disinkronkan ke sini. Saklarnya diubah superadmin di Panel Admin GezyLogin &gt; Klien Aplikasi. Menetapkan/melepas petugas perpustakaan tetap boleh karena murni lokal.</p></section>`
+    }
+  }).catch(() => { /* keadaan saklar opsional */ })
   try {
     const { classes } = await api('/api/v1/classes')
     const sel = document.getElementById('m-class')
@@ -1529,6 +1541,7 @@ async function init() {
     renderNav()
     showPage(current)
     const school = await api('/api/v1/school').catch(() => null)
+    schoolInfo = school
     if (school?.name) {
       document.getElementById('school-name').textContent = school.name
       document.getElementById('school-crumb').textContent = school.name

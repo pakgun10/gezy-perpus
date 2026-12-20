@@ -244,6 +244,25 @@ curl -s https://perpus.pakgun.web.id/health
 terakhir di Beranda harus sama dengan jam dinding WIB saat
 sinkronisasi berjalan.
 
+## 13. Update ke 0.6.0 (saklar kelola lokal baca-saja)
+
+Tanpa migrasi baru, tanpa dependensi baru. Saklar "Kelola
+pengguna & kelas lokal" GezyLogin dibaca dari respons
+Directory dan ditampilkan di halaman Anggota + laporan
+sinkronisasi; flag petugas tetap lokal.
+
+```bash
+cd /srv/gezyperpus
+git pull
+bun install --frozen-lockfile
+sudo systemctl restart gezyperpus
+curl -s https://perpus.pakgun.web.id/health
+```
+
+`/health` harus menjawab versi `0.6.0`. Dari live 0.5.0 pull
+sekalian membawa 0.5.1 (eksemplar massal) dan 0.5.2 (zona
+waktu).
+
 ## Update berikutnya
 
 ```bash

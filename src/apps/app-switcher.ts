@@ -44,6 +44,8 @@ export interface SwitcherResult {
 	/** Nama/footer pusat dari `school:{...}` respons apps, bila ada. */
 	readonly schoolName: string | null
 	readonly schoolFooterText: string | null
+	/** Saklar kelola master lokal dari `school:{...}` (0.6.0). */
+	readonly schoolLocalMasterManagement: boolean | null
 }
 
 export const FALLBACK_PORTAL_URL = 'https://sso.pakgun.web.id/portal'
@@ -142,6 +144,7 @@ interface CacheEntry {
 	readonly apps: SwitcherApp[]
 	readonly schoolName: string | null
 	readonly schoolFooterText: string | null
+	readonly schoolLocalMasterManagement: boolean | null
 }
 
 export class AppsCache {
@@ -154,6 +157,7 @@ export class AppsCache {
 		apps: SwitcherApp[]
 		schoolName: string | null
 		schoolFooterText: string | null
+		schoolLocalMasterManagement: boolean | null
 	} | null {
 		const entry = this.entries.get(sub)
 		if (entry === undefined) return null
@@ -165,6 +169,7 @@ export class AppsCache {
 			apps: entry.apps,
 			schoolName: entry.schoolName,
 			schoolFooterText: entry.schoolFooterText,
+			schoolLocalMasterManagement: entry.schoolLocalMasterManagement,
 		}
 	}
 
@@ -173,6 +178,7 @@ export class AppsCache {
 		apps: SwitcherApp[],
 		schoolName: string | null = null,
 		schoolFooterText: string | null = null,
+		schoolLocalMasterManagement: boolean | null = null,
 		now: number = Date.now(),
 	): void {
 		this.entries.set(sub, {
@@ -180,6 +186,7 @@ export class AppsCache {
 			apps,
 			schoolName,
 			schoolFooterText,
+			schoolLocalMasterManagement,
 		})
 	}
 }
@@ -199,6 +206,7 @@ export async function fetchUserApps(
 			source: 'fallback',
 			schoolName: null,
 			schoolFooterText: null,
+			schoolLocalMasterManagement: null,
 		}
 	}
 	const cached = cache?.get(sub)
@@ -209,6 +217,7 @@ export async function fetchUserApps(
 			source: 'directory',
 			schoolName: cached.schoolName,
 			schoolFooterText: cached.schoolFooterText,
+			schoolLocalMasterManagement: cached.schoolLocalMasterManagement,
 		}
 	}
 	try {
@@ -217,13 +226,20 @@ export async function fetchUserApps(
 		const body = await client.fetchUserApps(token, sub)
 		const apps = parseAppsPayload(body, config.clientId)
 		const school = parseSchoolPayload(body)
-		cache?.set(sub, apps, school.name, school.footerText)
+		cache?.set(
+			sub,
+			apps,
+			school.name,
+			school.footerText,
+			school.localMasterManagement,
+		)
 		return {
 			apps,
 			portal,
 			source: 'directory',
 			schoolName: school.name,
 			schoolFooterText: school.footerText,
+			schoolLocalMasterManagement: school.localMasterManagement,
 		}
 	} catch (error) {
 		console.error(
@@ -236,6 +252,7 @@ export async function fetchUserApps(
 			source: 'fallback',
 			schoolName: null,
 			schoolFooterText: null,
+			schoolLocalMasterManagement: null,
 		}
 	}
 }

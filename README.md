@@ -10,6 +10,19 @@ Peran: `admin`, `petugas`, `guru`, `murid`.
 Rencana lengkap: `docs/RENCANA.md` (disetujui owner 2026-12-13).
 Deploy: `docs/DEPLOY.md`. Pilot: `docs/PILOT.md`. Operasional: `docs/OPS.md`.
 
+## Status 0.6.0 — saklar kelola lokal baca-saja GezyLogin
+
+Saklar "Kelola pengguna & kelas lokal" per aplikasi di Panel
+Admin GezyLogin > Klien Aplikasi kini dibaca Gezy-Perpus dari
+respons Directory school/apps dan ikut laporan sinkronisasi
+(`local_master_management`, cache persisten di `app_settings`,
+tanpa migrasi). Hanya `false` tegas yang berarti Baca-saja;
+belum pernah tahu/pusat gagal = Aktif. Anggota memang hanya
+dari pusat (tidak ada buat/impor pengguna lokal), jadi saat
+baca-saja halaman Anggota menampilkan banner keadaan dan
+daftar tetap tampil; flag petugas murni lokal tidak ikut
+terkunci, katalog/sirkulasi/laporan tidak disentuh.
+
 ## Status 0.5.2 — perbaikan zona waktu
 
 Waktu sinkronisasi sempat tampil +7 jam (selesai 22.35 WIB

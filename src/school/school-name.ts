@@ -9,8 +9,19 @@
  *
  * Kontrak pusat: `{"name":"...","footer_text":"..."}`; respons
  * apps pengguna juga memuat `school:{name,footer_text}` — kedua
- * bentuk dibaca defensif. Cache persisten di `app_settings`
- * (kunci school_name + school_footer_text) supaya nama tetap
+ * bentuk dibaca defensif. Saklar kelola master lokal (0.6.0)
+ * ikut menumpang respons yang sama sebagai
+ * `local_master_management` (boolean): true = Aktif, false =
+ * Baca-saja (data master dikelola di Panel Admin GezyLogin,
+ * saklar diubah superadmin di Klien Aplikasi). Anggota
+ * Gezy-Perpus hanya dari pusat — tidak ada buat/impor pengguna
+ * lokal yang perlu dikunci, dan flag petugas murni lokal tidak
+ * ikut terkunci; saklar dibaca + dicache + ditampilkan supaya
+ * kliknya di GezyLogin tidak senyap. Field tidak ada / belum
+ * pernah berhasil mengambil / pusat gagal -> Aktif.
+ * Cache persisten di `app_settings`
+ * (kunci school_name + school_footer_text +
+ * local_master_management) supaya nama tetap
  * tampil saat pusat mati dan sesudah restart. Segarkan: saat
  * sinkronisasi (token yang sama), berkala TTL 6 jam, sesudah
  * login SSO, dan dari respons pengalih aplikasi. Pusat gagal ->
@@ -33,18 +44,23 @@ export const DEFAULT_FOOTER_TEXT =
 
 export const SCHOOL_NAME_SETTING_KEY = 'school_name'
 export const SCHOOL_FOOTER_SETTING_KEY = 'school_footer_text'
+export const LOCAL_MASTER_MANAGEMENT_SETTING_KEY = 'local_master_management'
 export const SCHOOL_NAME_TTL_MS = 6 * 60 * 60 * 1000
 export const SCHOOL_NAME_RETRY_MS = 15 * 60 * 1000
 
 export interface SchoolNameResult {
 	readonly name: string
 	readonly footerText: string
+	/** Saklar kelola master lokal yang kini berlaku (0.6.0). */
+	readonly localMasterManagement: boolean
 	readonly source: 'directory' | 'cache' | 'default'
 }
 
 export interface CentralSchoolProfile {
 	readonly name: string | null
 	readonly footerText: string | null
+	/** Saklar dari pusat; null = field tidak ada/tak dikenal. */
+	readonly localMasterManagement: boolean | null
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -63,7 +79,9 @@ function cleanName(value: unknown): string | null {
 
 /** Respons pusat -> profil bersih. Murni (diuji unit). */
 export function parseSchoolPayload(body: unknown): CentralSchoolProfile {
-	if (!isRecord(body)) return { name: null, footerText: null }
+	if (!isRecord(body)) {
+		return { name: null, footerText: null, localMasterManagement: null }
+	}
 	const school = isRecord(body.school) ? body.school : null
 	return {
 		name:
@@ -73,6 +91,12 @@ export function parseSchoolPayload(body: unknown): CentralSchoolProfile {
 				: cleanName(school?.name)),
 		footerText:
 			cleanText(body.footer_text, 300) ?? cleanText(school?.footer_text, 300),
+		localMasterManagement:
+			typeof body.local_master_management === 'boolean'
+				? body.local_master_management
+				: typeof school?.local_master_management === 'boolean'
+					? school.local_master_management
+					: null,
 	}
 }
 
@@ -85,6 +109,7 @@ interface SettingRow extends RowDataPacket {
 interface SchoolCache {
 	readonly name: string | null
 	readonly footerText: string | null
+	readonly localMasterManagement: boolean | null
 	readonly updatedAt: number
 }
 
@@ -103,11 +128,16 @@ export class SchoolNameService {
 	private async readCache(): Promise<SchoolCache | null> {
 		try {
 			const [rows] = await this.pool.query<SettingRow[]>(
-				'SELECT setting_key, setting_value, updated_at FROM app_settings WHERE setting_key IN (?, ?)',
-				[SCHOOL_NAME_SETTING_KEY, SCHOOL_FOOTER_SETTING_KEY],
+				'SELECT setting_key, setting_value, updated_at FROM app_settings WHERE setting_key IN (?, ?, ?)',
+				[
+					SCHOOL_NAME_SETTING_KEY,
+					SCHOOL_FOOTER_SETTING_KEY,
+					LOCAL_MASTER_MANAGEMENT_SETTING_KEY,
+				],
 			)
 			let name: string | null = null
 			let footerText: string | null = null
+			let localMasterManagement: boolean | null = null
 			let updatedAt = Number.POSITIVE_INFINITY
 			for (const row of rows) {
 				const at = new Date(row.updated_at).getTime()
@@ -121,12 +151,30 @@ export class SchoolNameService {
 					if (footerText !== null && Number.isFinite(at)) {
 						updatedAt = Math.min(updatedAt, at)
 					}
+				} else if (row.setting_key === LOCAL_MASTER_MANAGEMENT_SETTING_KEY) {
+					// Hanya nilai tegas tersimpan yang berarti; rusak -> belum tahu.
+					localMasterManagement =
+						row.setting_value === 'true'
+							? true
+							: row.setting_value === 'false'
+								? false
+								: null
+					if (localMasterManagement !== null && Number.isFinite(at)) {
+						updatedAt = Math.min(updatedAt, at)
+					}
 				}
 			}
-			if (name === null && footerText === null) return null
+			if (
+				name === null &&
+				footerText === null &&
+				localMasterManagement === null
+			) {
+				return null
+			}
 			return {
 				name,
 				footerText,
+				localMasterManagement,
 				updatedAt: Number.isFinite(updatedAt) ? updatedAt : 0,
 			}
 		} catch (error) {
@@ -146,6 +194,12 @@ export class SchoolNameService {
 		if (name !== null) entries.push([SCHOOL_NAME_SETTING_KEY, name])
 		if (footerText !== null) {
 			entries.push([SCHOOL_FOOTER_SETTING_KEY, footerText])
+		}
+		if (profile.localMasterManagement !== null) {
+			entries.push([
+				LOCAL_MASTER_MANAGEMENT_SETTING_KEY,
+				String(profile.localMasterManagement),
+			])
 		}
 		if (entries.length === 0) return false
 		try {
@@ -170,12 +224,16 @@ export class SchoolNameService {
 			return {
 				name: DEFAULT_SCHOOL_NAME,
 				footerText: DEFAULT_FOOTER_TEXT,
+				// Belum pernah tahu -> Aktif (perilaku lama).
+				localMasterManagement: true,
 				source: 'default',
 			}
 		}
 		return {
 			name: cache.name ?? DEFAULT_SCHOOL_NAME,
 			footerText: cache.footerText ?? DEFAULT_FOOTER_TEXT,
+			// Hanya false tegas dari pusat yang berarti Baca-saja.
+			localMasterManagement: cache.localMasterManagement !== false,
 			source: 'cache',
 		}
 	}
@@ -194,7 +252,13 @@ export class SchoolNameService {
 		try {
 			const body = await this.client.fetchSchool(token)
 			const profile = parseSchoolPayload(body)
-			if (profile.name === null && profile.footerText === null) return null
+			if (
+				profile.name === null &&
+				profile.footerText === null &&
+				profile.localMasterManagement === null
+			) {
+				return null
+			}
 			if (write) await this.storeProfile(profile)
 			return profile
 		} catch (error) {
@@ -225,6 +289,9 @@ export class SchoolNameService {
 					name: profile.name ?? cache?.name ?? DEFAULT_SCHOOL_NAME,
 					footerText:
 						profile.footerText ?? cache?.footerText ?? DEFAULT_FOOTER_TEXT,
+					localMasterManagement:
+						(profile.localMasterManagement ?? cache?.localMasterManagement) !==
+						false,
 					source: 'directory',
 				}
 			}

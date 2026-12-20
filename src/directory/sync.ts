@@ -1320,7 +1320,11 @@ export interface RunSyncOpts {
 	refreshSchoolName?: (
 		token: string,
 		write: boolean,
-	) => Promise<{ name: string | null; footerText: string | null } | null>
+	) => Promise<{
+		name: string | null
+		footerText: string | null
+		localMasterManagement: boolean | null
+	} | null>
 }
 
 const STALE_RUN_MS = 15 * 60 * 1000
@@ -1517,6 +1521,11 @@ async function executeSync(
 						write
 							? `Teks footer pusat diperbarui: ${school.footerText}`
 							: `Teks footer pusat: ${school.footerText} (simulasi, cache tidak diubah).`,
+					)
+				}
+				if (school.localMasterManagement !== null) {
+					catatan.push(
+						`Kelola pengguna & kelas lokal: ${school.localMasterManagement ? 'Aktif' : 'Baca-saja (data master dikelola di GezyLogin; flag petugas tetap lokal)'}${write ? '' : ' (simulasi, cache tidak diubah)'}.`,
 					)
 				}
 			}

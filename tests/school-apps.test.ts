@@ -43,19 +43,29 @@ describe('nama sekolah pusat', () => {
 	test('parsing kedua bentuk respons', () => {
 		expect(
 			parseSchoolPayload({ name: 'SMP Uji', footer_text: 'Footer Uji' }),
-		).toEqual({ name: 'SMP Uji', footerText: 'Footer Uji' })
+		).toEqual({
+			name: 'SMP Uji',
+			footerText: 'Footer Uji',
+			localMasterManagement: null,
+		})
 		expect(
 			parseSchoolPayload({
 				school: { name: 'SMP Uji', footer_text: 'Footer Uji' },
 			}),
-		).toEqual({ name: 'SMP Uji', footerText: 'Footer Uji' })
+		).toEqual({
+			name: 'SMP Uji',
+			footerText: 'Footer Uji',
+			localMasterManagement: null,
+		})
 		expect(parseSchoolPayload({ name: '  ' })).toEqual({
 			name: null,
 			footerText: null,
+			localMasterManagement: null,
 		})
 		expect(parseSchoolPayload('asing')).toEqual({
 			name: null,
 			footerText: null,
+			localMasterManagement: null,
 		})
 	})
 
@@ -68,6 +78,7 @@ describe('nama sekolah pusat', () => {
 		expect(result).toEqual({
 			name: DEFAULT_SCHOOL_NAME,
 			footerText: DEFAULT_FOOTER_TEXT,
+			localMasterManagement: true,
 			source: 'default',
 		})
 	})
@@ -92,6 +103,7 @@ describe('nama sekolah pusat', () => {
 		expect(await service.current()).toEqual({
 			name: 'SMP Cache',
 			footerText: 'Footer Cache',
+			localMasterManagement: true,
 			source: 'cache',
 		})
 	})
@@ -99,12 +111,20 @@ describe('nama sekolah pusat', () => {
 	test('profil kosong tidak menimpa cache', async () => {
 		const { pool, writes } = fakePool([])
 		const service = new SchoolNameService(pool, config('rahasia'))
-		expect(await service.storeProfile({ name: null, footerText: null })).toBe(
-			false,
-		)
+		expect(
+			await service.storeProfile({
+				name: null,
+				footerText: null,
+				localMasterManagement: null,
+			}),
+		).toBe(false)
 		expect(writes).toHaveLength(0)
 		expect(
-			await service.storeProfile({ name: 'SMP Baru', footerText: null }),
+			await service.storeProfile({
+				name: 'SMP Baru',
+				footerText: null,
+				localMasterManagement: null,
+			}),
 		).toBe(true)
 		expect(writes).toHaveLength(1)
 	})

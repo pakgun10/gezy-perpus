@@ -95,10 +95,15 @@ export function createApiApp(pool: DbPool, deps: ApiDeps) {
 				deps.fetchFn,
 				appsCache,
 			)
-			if (result.schoolName !== null || result.schoolFooterText !== null) {
+			if (
+				result.schoolName !== null ||
+				result.schoolFooterText !== null ||
+				result.schoolLocalMasterManagement !== null
+			) {
 				await deps.schoolName.storeProfile({
 					name: result.schoolName,
 					footerText: result.schoolFooterText,
+					localMasterManagement: result.schoolLocalMasterManagement,
 				})
 			}
 			return result
