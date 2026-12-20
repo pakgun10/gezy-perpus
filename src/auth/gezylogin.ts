@@ -135,7 +135,19 @@ export function verifyIdTokenClaims(
  * petugas tidak ada di pusat; itu penetapan lokal admin
  * (role_override), bukan hasil pemetaan ini. Bila beberapa peran
  * dikenal hadir, yang tertinggi menang.
+ *
+ * Pengecualian toleran (0.8.0): "app_admin" dan flag pemantau
+ * "kepala_sekolah"/"pengawas" ikut terkirim di klaim tetapi tidak
+ * memberi peran lokal sendiri — app_admin berlingkup Gezy-Perpus
+ * tiba sebagai "admin" efektif dari pusat (GezyLogin 1.46.0), jadi
+ * menolaknya akan menggagalkan login orang yang justru ditempatkan.
  */
+const TOLERATED_CENTRAL_FLAGS: ReadonlySet<string> = new Set([
+	'app_admin',
+	'kepala_sekolah',
+	'pengawas',
+])
+
 export function mapGezyLoginRoles(roles: readonly string[]): Role {
 	const known = new Set<string>()
 	for (const role of roles) {
@@ -146,6 +158,8 @@ export function mapGezyLoginRoles(roles: readonly string[]): Role {
 			role === 'murid'
 		) {
 			known.add(role)
+		} else if (TOLERATED_CENTRAL_FLAGS.has(role)) {
+			// Flag pusat: dikenal, tetapi bukan peran lokal.
 		} else {
 			throw new GezyLoginError(`Unknown role in GezyLogin claim: ${role}`)
 		}
@@ -154,6 +168,31 @@ export function mapGezyLoginRoles(roles: readonly string[]): Role {
 	if (known.has('guru')) return 'guru'
 	if (known.has('murid')) return 'murid'
 	throw new GezyLoginError('GezyLogin claim has no known role')
+}
+
+/**
+ * Peran lokal efektif pengguna tertaut pusat (0.8.0, pola pilot
+ * GezyPiket 1.14.0): peran admin efektif dari pusat — termasuk
+ * app_admin berlingkup Gezy-Perpus — selalu menang, naik jadi admin
+ * walau ada penetapan lokal. Selain itu penetapan lokal
+ * (role_override, mis. flag petugas) dipertahankan: lingkup dicabut
+ * -> turun kembali ke peran lokal yang dipin (overrideRole), bukan
+ * hilang. Baris lama sebelum kolom pin ada: peran lokal saat ini
+ * yang dipakai, kecuali sedang admin titipan (pin tak diketahui ->
+ * peran pusat).
+ */
+export function effectiveLocalRole(
+	centralRole: 'admin' | 'guru' | 'murid',
+	roleOverride: boolean,
+	overrideRole: Role | null,
+	currentRole: Role,
+): Role {
+	if (centralRole === 'admin') return 'admin'
+	if (roleOverride) {
+		if (overrideRole !== null) return overrideRole
+		return currentRole === 'admin' ? centralRole : currentRole
+	}
+	return centralRole
 }
 
 function asStringRecord(value: unknown): Record<string, unknown> | null {

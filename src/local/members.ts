@@ -207,11 +207,12 @@ interface MemberDbRow extends RowDataPacket {
 	role: Role
 	status: string
 	central_user_id: number | null
+	central_role: string | null
 }
 
 async function findMember(pool: DbPool, id: number): Promise<MemberDbRow> {
 	const [rows] = await pool.query<MemberDbRow[]>(
-		'SELECT id, full_name, username, role, status, central_user_id FROM users WHERE id = ?',
+		'SELECT id, full_name, username, role, status, central_user_id, central_role FROM users WHERE id = ?',
 		[id],
 	)
 	const row = rows[0]
@@ -293,14 +294,16 @@ export async function createLocalMember(
 	const [result] = await pool.query<ResultSetHeader>(
 		`INSERT INTO users
 			(idp_subject, central_user_id, full_name, username, email, phone,
-			 password_hash, must_change_password, role, role_override, status)
-		 VALUES (NULL, NULL, ?, ?, ?, ?, ?, 1, ?, 1, 'active')`,
+			 password_hash, must_change_password, role, role_override,
+		 role_override_role, status)
+		 VALUES (NULL, NULL, ?, ?, ?, ?, ?, 1, ?, 1, ?, 'active')`,
 		[
 			fullName,
 			username,
 			cleanText(input.email, 191),
 			cleanText(input.phone, 32),
 			await hashPassword(password),
+			role,
 			role,
 		],
 	)
@@ -336,10 +339,28 @@ export async function updateLocalMember(
 		params.push(username)
 	}
 	if (input.role !== undefined) {
-		// Peran lokal: role_override supaya tidak ditimpa
-		// sinkronisasi/login SSO di mode terintegrasi.
-		sets.push('role = ?', 'role_override = 1')
-		params.push(requireRoleValue(input.role))
+		// Peran lokal dipin (role_override_role) supaya tidak hilang
+		// ditimpa sinkronisasi/login SSO; admin efektif dari pusat
+		// (app_admin berlingkup) tetap tampil admin selama lingkupnya
+		// ada, pin berlaku lagi sesudah lingkup dicabut (0.8.0).
+		const roleBaru = requireRoleValue(input.role)
+		if (
+			row.role === 'admin' &&
+			roleBaru !== 'admin' &&
+			row.status === 'active'
+		) {
+			const [others] = await pool.query<(RowDataPacket & { total: number })[]>(
+				"SELECT COUNT(*) AS total FROM users WHERE role = 'admin' AND status = 'active' AND id <> ?",
+				[id],
+			)
+			if (Number(others[0]?.total ?? 0) === 0) {
+				throw new ConflictError(
+					'Ini admin aktif terakhir; angkat admin lain dulu sebelum menurunkan perannya',
+				)
+			}
+		}
+		sets.push('role = ?', 'role_override = 1', 'role_override_role = ?')
+		params.push(row.central_role === 'admin' ? 'admin' : roleBaru, roleBaru)
 	}
 	if (input.phone !== undefined) {
 		sets.push('phone = ?')

@@ -305,3 +305,23 @@ bun install --frozen-lockfile
 bun run migrate
 sudo systemctl restart gezyperpus
 ```
+
+## 15. Update ke 0.8.0 (naik/turun app_admin berlingkup)
+
+Ada migrasi aditif `007_role_override_role.sql` (kolom pin peran
+lokal/flag petugas), wajib dijalankan sebelum restart. Tanpa
+dependensi baru. Sesudah deploy, penempatan app_admin berlingkup
+Gezy-Perpus di GezyLogin berlaku lewat Sinkronkan Sekarang atau
+login SSO berikutnya; pencabutan lingkup menurunkan peran dan
+mencabut sesi lamanya.
+
+```bash
+cd /srv/gezyperpus
+git pull
+bun install --frozen-lockfile
+bun run migrate
+sudo systemctl restart gezyperpus
+curl -s https://perpus.pakgun.web.id/health
+```
+
+`/health` harus menjawab versi `0.8.0`.

@@ -106,6 +106,7 @@ function localUser(partial: Partial<LocalUser> & { id: number }): LocalUser {
 		roleOverride: false,
 		status: 'active',
 		...partial,
+		roleOverrideRole: partial.roleOverrideRole ?? null,
 	}
 }
 

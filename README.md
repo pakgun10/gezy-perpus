@@ -10,6 +10,21 @@ Peran: `admin`, `petugas`, `guru`, `murid`.
 Rencana lengkap: `docs/RENCANA.md` (disetujui owner 2026-12-13).
 Deploy: `docs/DEPLOY.md`. Pilot: `docs/PILOT.md`. Operasional: `docs/OPS.md`.
 
+## Status 0.8.0 — naik/turun app_admin berlingkup
+
+Pengguna tertaut pusat diselaraskan peran lokalnya mengikuti
+peran efektif GezyLogin (pola pilot GezyPiket 1.14.0): guru yang
+ditempatkan superadmin sebagai app_admin berlingkup Gezy-Perpus
+naik `admin` saat sinkronisasi/login SSO, lingkup dicabut turun
+kembali ke peran asalnya dan sesi lamanya dicabut. Flag petugas
+melekat pada orang (kolom pin `role_override_role`, migrasi 007):
+naik admin tidak menghapus flag, turun kembali jadi petugas, dan
+flag tetap bisa diatur walau orangnya sedang admin. App_admin
+non-mengajar ditarik lewat `/api/directory/staff`. Penurunan admin
+aktif terakhir ditahan dan dicatat. Admin lokal murni tidak
+disentuh sinkronisasi; mode mandiri dan saklar kelola lokal tidak
+berubah.
+
 ## Status 0.7.0 — paket mandiri (tanpa GezyLogin)
 
 Gezy-Perpus kini bisa dipakai sekolah tanpa GezyLogin. Mode

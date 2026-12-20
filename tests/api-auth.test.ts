@@ -225,14 +225,22 @@ describe('otorisasi /api/v1', () => {
 		expect((await patch(3, 3, true)).status).toBe(403)
 		const set = await patch(1, 3, true)
 		expect(set.status).toBe(200)
-		expect(writes.some((q) => q.includes("role = 'petugas'"))).toBe(true)
+		expect(writes.some((q) => q.includes('role_override_role'))).toBe(true)
 		// Melepas override petugas kembali ke peran pusat guru.
 		const release = await patch(1, 2, false)
 		expect(release.status).toBe(200)
 		const releaseBody = (await release.json()) as { role: string }
 		expect(releaseBody.role).toBe('guru')
-		// Admin tidak bisa dijadikan petugas.
-		expect((await patch(1, 1, true)).status).toBe(409)
+		// Flag petugas melekat pada orang (0.8.0): admin pun boleh
+		// dipasangi flag, peran tampil tetap admin.
+		const flagAdmin = await patch(1, 1, true)
+		expect(flagAdmin.status).toBe(200)
+		const flagAdminBody = (await flagAdmin.json()) as {
+			role: string
+			roleOverride: boolean
+		}
+		expect(flagAdminBody.role).toBe('admin')
+		expect(flagAdminBody.roleOverride).toBe(true)
 	})
 
 	test('sekolah fallback bawaan dan apps fallback Portal saat secret kosong', async () => {

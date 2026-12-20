@@ -14,6 +14,8 @@
  * - GET /api/directory/periods/active
  * - GET /api/directory/classes?period_id=
  * - GET /api/directory/teachers?period_id=
+ * - GET /api/directory/staff (app_admin berlingkup klien ini ikut,
+ *   peran efektif admin; untuk app_admin non-mengajar, 0.8.0)
  * - GET /api/directory/student-enrollments?period_id=
  * - GET /api/directory/classes/:id/students
  * - GET /api/directory/users/:sub
@@ -380,6 +382,22 @@ export class DirectoryClient {
 			`/api/directory/teachers?period_id=${periodId}`,
 		)
 		return parseTeachers(isRecord(body) ? body.teachers : null)
+	}
+
+	/**
+	 * Daftar staf pusat; untuk klien ini app_admin berlingkup
+	 * Gezy-Perpus ikut dengan peran efektif "admin" (0.8.0) walau
+	 * tidak mengajar. Bentuk baris sama profil Directory.
+	 */
+	async fetchStaff(token: string): Promise<DirectoryProfile[]> {
+		const body = await this.get(token, '/api/directory/staff')
+		const rows = isRecord(body) && Array.isArray(body.staff) ? body.staff : []
+		const hasil: DirectoryProfile[] = []
+		for (const row of rows) {
+			const profile = parseProfile(row)
+			if (profile !== null) hasil.push(profile)
+		}
+		return hasil
 	}
 
 	async fetchEnrollments(

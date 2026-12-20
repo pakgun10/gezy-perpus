@@ -201,6 +201,6 @@ describe('saklar kelola lokal baca-saja (0.6.0)', () => {
 		expect(patch.status).toBe(200)
 		const patchBody = (await patch.json()) as { role: string }
 		expect(patchBody.role).toBe('petugas')
-		expect(writes.some((w) => w.sql.includes("role = 'petugas'"))).toBe(true)
+		expect(writes.some((w) => w.sql.includes('role_override_role'))).toBe(true)
 	})
 })

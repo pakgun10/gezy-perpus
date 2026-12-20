@@ -23,14 +23,18 @@
  *   pusat) tidak pernah disentuh; admin tertaut pusat yang hilang
  *   dari daftar guru dicatat saja, tidak dinonaktifkan (menghindari
  *   terkunci keluar; daftar guru pusat tidak memuat semua admin).
- * - role_override=1 (petugas penetapan lokal) tidak ditimpa peran
- *   pusat; peran pusat terakhir tetap dicatat di central_role.
+ * - Peran mengikuti peran efektif pusat (0.8.0): app_admin
+ *   berlingkup Gezy-Perpus naik admin, lingkup dicabut turun
+ *   kembali ke peran lokal yang dipin (role_override_role, mis.
+ *   flag petugas utuh) dan sesi lamanya dicabut. Penurunan admin
+ *   aktif terakhir ditahan + dicatat. App_admin non-mengajar
+ *   ditarik lewat /api/directory/staff.
  * - Orang tua tidak disinkronkan (tidak ada peran ortu lokal).
  * - Data kerja perpustakaan tidak pernah disentuh sinkronisasi.
  */
 
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
-import type { Role } from '../auth/gezylogin.js'
+import { effectiveLocalRole, type Role } from '../auth/gezylogin.js'
 import type { GezyLoginConfig } from '../config.js'
 import type { DbPool } from '../db/pool.js'
 import {
@@ -223,6 +227,7 @@ export interface LocalUser {
 	role: Role
 	centralRole: CentralRole | null
 	roleOverride: boolean
+	roleOverrideRole: Role | null
 	status: 'active' | 'deactivated'
 }
 
@@ -309,6 +314,7 @@ export type SyncAction =
 	| { kind: 'insert-user'; id: number; user: Omit<LocalUser, 'id'> }
 	| { kind: 'update-user'; id: number; user: Omit<LocalUser, 'id'> }
 	| { kind: 'deactivate-user'; id: number }
+	| { kind: 'revoke-sessions'; id: number }
 	| {
 			kind: 'insert-class'
 			id: number
@@ -475,6 +481,7 @@ function planUpsertUser(
 			role: centralRole,
 			centralRole,
 			roleOverride: false,
+			roleOverrideRole: null,
 			status: 'active',
 		}
 		const { id: _id, ...fields } = user
@@ -489,8 +496,27 @@ function planUpsertUser(
 	const phoneBaru = phoneFromCentre(profile, row.phone)
 	const emailBaru = emailPusat ?? row.email
 	const schoolBaru = profile.school ?? row.school
-	// Override lokal (petugas) tidak ditimpa peran pusat.
-	const roleBaru: Role = row.roleOverride ? row.role : centralRole
+	// Peran efektif pusat menang untuk admin titipan app_admin;
+	// selain itu pin lokal (flag petugas) dipertahankan (0.8.0).
+	let roleBaru: Role = effectiveLocalRole(
+		centralRole,
+		row.roleOverride,
+		row.roleOverrideRole,
+		row.role,
+	)
+	if (
+		row.role === 'admin' &&
+		roleBaru !== 'admin' &&
+		statusBaru === 'active' &&
+		!ctx.users.some(
+			(u) => u.id !== row.id && u.role === 'admin' && u.status === 'active',
+		)
+	) {
+		roleBaru = 'admin'
+		ctx.catatan.push(
+			`${profile.name} (${profile.username}) seharusnya turun dari admin mengikuti pusat, tetapi ia admin aktif terakhir di Gezy-Perpus; peran admin dipertahankan sampai ada admin aktif lain.`,
+		)
+	}
 	let usernameBaru = row.username
 	if (usernameBaru !== profile.username) {
 		const pemilik = ctx.users.find(
@@ -537,6 +563,10 @@ function planUpsertUser(
 	}
 	const { id: _id, ...fields } = updated
 	ctx.actions.push({ kind: 'update-user', id: row.id, user: fields })
+	if (row.role === 'admin' && roleBaru !== 'admin') {
+		// Turun dari admin: sesi lama dicabut.
+		ctx.actions.push({ kind: 'revoke-sessions', id: row.id })
+	}
 	if (row.status === 'active' && !activeCentre) {
 		ctx.actions.push({ kind: 'deactivate-user', id: row.id })
 	}
@@ -988,6 +1018,28 @@ export async function fetchCentralData(
 			)
 		}
 	}
+	// App_admin berlingkup Gezy-Perpus yang tidak mengajar tidak ada
+	// di daftar guru/wali; /staff memasukkannya dengan peran
+	// efektif admin (0.8.0). Hanya baris ber-admin/app_admin yang
+	// digabung — staf lain (tu/kepala_sekolah/dll) tidak ditarik.
+	// Gagal mengambil /staff tidak menggagalkan sinkronisasi.
+	try {
+		for (const profile of await client.fetchStaff(token)) {
+			if (staffFallback.has(profile.sub)) continue
+			if (
+				profile.roles.includes('admin') ||
+				profile.roles.includes('app_admin')
+			) {
+				staffFallback.set(profile.sub, profile)
+			}
+		}
+	} catch (e) {
+		errors.push({
+			entitas: 'guru',
+			kunci: 'staff',
+			pesan: `Daftar staf pusat tidak bisa diambil (${e instanceof Error ? e.message : 'gagal'}); app_admin non-mengajar mungkin belum tersinkron pada putaran ini.`,
+		})
+	}
 	const staffProfiles = await fetchProfiles(
 		client,
 		token,
@@ -1110,6 +1162,7 @@ export async function loadSnapshot(pool: DbPool): Promise<LocalSnapshot> {
 			role: u.role as Role,
 			centralRole: (str(u.central_role) as CentralRole | null) ?? null,
 			roleOverride: Number(u.role_override) === 1,
+			roleOverrideRole: (str(u.role_override_role) as Role | null) ?? null,
 			status: u.status as LocalUser['status'],
 		})),
 		years: years.map((y) => ({
@@ -1193,8 +1246,8 @@ export async function applyActions(
 				const u = action.user
 				const [r] = await pool.query<ResultSetHeader>(
 					`INSERT INTO users
-						(idp_subject, central_user_id, full_name, username, email, phone, school, role, central_role, role_override, status)
-					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+						(idp_subject, central_user_id, full_name, username, email, phone, school, role, central_role, role_override, role_override_role, status)
+					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 					[
 						u.idpSubject,
 						u.centralUserId,
@@ -1206,6 +1259,7 @@ export async function applyActions(
 						u.role,
 						u.centralRole,
 						u.roleOverride ? 1 : 0,
+						u.roleOverrideRole,
 						u.status,
 					],
 				)
@@ -1217,7 +1271,7 @@ export async function applyActions(
 				await pool.query(
 					`UPDATE users SET idp_subject = ?, central_user_id = ?, full_name = ?,
 						username = ?, email = ?, phone = ?, school = ?, role = ?,
-						central_role = ?, status = ?
+						central_role = ?, role_override = ?, role_override_role = ?, status = ?
 					 WHERE id = ?`,
 					[
 						u.idpSubject,
@@ -1229,12 +1283,19 @@ export async function applyActions(
 						u.school,
 						u.role,
 						u.centralRole,
+						u.roleOverride ? 1 : 0,
+						u.roleOverrideRole,
 						u.status,
 						action.id,
 					],
 				)
 				break
 			}
+			case 'revoke-sessions':
+				await pool.query('DELETE FROM sessions WHERE user_id = ?', [
+					resolve(action.id),
+				])
+				break
 			case 'deactivate-user':
 				await pool.query(
 					"UPDATE users SET status = 'deactivated' WHERE id = ?",

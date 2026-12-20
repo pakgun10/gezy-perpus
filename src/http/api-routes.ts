@@ -358,22 +358,23 @@ export function createApiApp(pool: DbPool, deps: ApiDeps) {
 			const user = rows[0]
 			if (user === undefined) throw new NotFoundError('Anggota tidak ditemukan')
 			if (petugas) {
-				if (user.role === 'admin') {
-					throw new ConflictError('Admin tidak bisa dijadikan petugas')
-				}
 				if (user.status !== 'active') {
 					throw new ConflictError(
 						'Anggota nonaktif tidak bisa dijadikan petugas',
 					)
 				}
+				// Flag melekat pada orang (0.8.0): sedang admin titipan
+				// app_admin pun flag boleh dipasang; peran tampil tetap
+				// admin, pin petugas berlaku lagi sesudah lingkup dicabut.
+				const roleTampil = user.role === 'admin' ? 'admin' : 'petugas'
 				await pool.query<ResultSetHeader>(
-					"UPDATE users SET role = 'petugas', role_override = 1 WHERE id = ?",
-					[id],
+					'UPDATE users SET role = ?, role_override = 1, role_override_role = ? WHERE id = ?',
+					[roleTampil, 'petugas', id],
 				)
 				return {
 					id,
 					fullName: user.full_name,
-					role: 'petugas',
+					role: roleTampil,
 					roleOverride: true,
 				}
 			}
@@ -386,7 +387,7 @@ export function createApiApp(pool: DbPool, deps: ApiDeps) {
 				)
 			}
 			await pool.query<ResultSetHeader>(
-				'UPDATE users SET role = ?, role_override = 0 WHERE id = ?',
+				'UPDATE users SET role = ?, role_override = 0, role_override_role = NULL WHERE id = ?',
 				[user.central_role, id],
 			)
 			return {
