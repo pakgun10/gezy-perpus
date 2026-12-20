@@ -9,7 +9,10 @@
  *
  * Kelas lokal hidup di periode (term) terbaru; bila belum ada
  * periode sama sekali (instalasi mandiri baru) periode tahun
- * ajaran berjalan dibuat otomatis. Kelas hasil sinkronisasi
+ * ajaran berjalan dibuat otomatis, dan term lokal yang sudah
+ * berakhir digulirkan ke term kalender berikutnya lengkap
+ * dengan salinan kelas + enrolmen aktifnya (0.9.0) supaya buku
+ * Paket tidak mati sesudah term pertama berakhir. Kelas hasil sinkronisasi
  * (central_id terisi) tidak diubah/dihapus lokal — itu cermin
  * pusat, sinkronisasi berikutnya akan menimpanya.
  *
@@ -21,6 +24,7 @@
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import type { Role } from '../auth/gezylogin.js'
 import { hashPassword, MIN_PASSWORD_LENGTH } from '../auth/local.js'
+import { jakartaDateKey } from '../circulation/circulation.js'
 import type { DbPool } from '../db/pool.js'
 import {
 	ConflictError,
@@ -48,48 +52,151 @@ function requireRoleValue(value: unknown): Role {
 	)
 }
 
-/** Periode terbaru; buat tahun ajaran berjalan bila belum ada. */
-export async function ensureCurrentTermId(pool: DbPool): Promise<number> {
-	const [rows] = await pool.query<(RowDataPacket & { id: number })[]>(
-		'SELECT MAX(id) AS id FROM terms',
-	)
-	const existing = rows[0]?.id
-	if (existing !== null && existing !== undefined) return Number(existing)
+export interface CalendarTerm {
+	readonly yearName: string
+	readonly semester: 'Ganjil' | 'Genap'
+	readonly termName: string
+	readonly yearStartsOn: string
+	readonly yearEndsOn: string
+	readonly startsOn: string
+	readonly endsOn: string
+}
 
-	const now = new Date()
-	const startYear =
-		now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1
+/**
+ * Term kalender untuk tanggal Jakarta 'YYYY-MM-DD': Ganjil
+ * 1 Jul-31 Des, Genap 1 Jan-30 Jun (konvensi yang sama dengan
+ * termDatesForPeriod sinkronisasi). Murni, untuk tes batas term.
+ */
+export function calendarTermForDate(dateKey: string): CalendarTerm {
+	const year = Number(dateKey.slice(0, 4))
+	const month = Number(dateKey.slice(5, 7))
+	const startYear = month >= 7 ? year : year - 1
+	const semester = month >= 7 ? 'Ganjil' : 'Genap'
 	const yearName = `${startYear}/${startYear + 1}`
-	const semester = now.getMonth() >= 6 ? 'Ganjil' : 'Genap'
+	return {
+		yearName,
+		semester,
+		termName: `${semester}-${yearName}`,
+		yearStartsOn: `${startYear}-07-01`,
+		yearEndsOn: `${startYear + 1}-06-30`,
+		startsOn:
+			semester === 'Ganjil' ? `${startYear}-07-01` : `${startYear + 1}-01-01`,
+		endsOn:
+			semester === 'Ganjil' ? `${startYear}-12-31` : `${startYear + 1}-06-30`,
+	}
+}
+
+function dateOnly(value: unknown): string {
+	if (value instanceof Date) return value.toISOString().slice(0, 10)
+	return String(value ?? '').slice(0, 10)
+}
+
+async function createCalendarTerm(
+	pool: DbPool,
+	cal: CalendarTerm,
+): Promise<number> {
 	await pool.query(
 		`INSERT INTO academic_years (name, starts_on, ends_on)
 		 VALUES (?, ?, ?)
 		 ON DUPLICATE KEY UPDATE name = VALUES(name)`,
-		[yearName, `${startYear}-07-01`, `${startYear + 1}-06-30`],
+		[cal.yearName, cal.yearStartsOn, cal.yearEndsOn],
 	)
 	const [yearRows] = await pool.query<(RowDataPacket & { id: number })[]>(
 		'SELECT id FROM academic_years WHERE name = ?',
-		[yearName],
+		[cal.yearName],
 	)
 	const yearId = Number(yearRows[0]?.id)
-	const termName = `${semester}-${yearName}`
 	const [result] = await pool.query<ResultSetHeader>(
 		`INSERT INTO terms (academic_year_id, central_id, name, starts_on, ends_on)
 		 VALUES (?, NULL, ?, ?, ?)
 		 ON DUPLICATE KEY UPDATE name = VALUES(name)`,
-		[
-			yearId,
-			termName,
-			semester === 'Ganjil' ? `${startYear}-07-01` : `${startYear + 1}-01-01`,
-			semester === 'Ganjil' ? `${startYear}-12-31` : `${startYear + 1}-06-30`,
-		],
+		[yearId, cal.termName, cal.startsOn, cal.endsOn],
 	)
 	if (result.insertId > 0) return result.insertId
 	const [termRows] = await pool.query<(RowDataPacket & { id: number })[]>(
 		'SELECT id FROM terms WHERE name = ?',
-		[termName],
+		[cal.termName],
 	)
 	return Number(termRows[0]?.id)
+}
+
+/**
+ * Salin kelas + enrolmen aktif anggota aktif dari term lama ke
+ * term baru (nama/tingkat/wali sama), lalu tutup enrolmen aktif
+ * term lama jadi moved. Idempoten (INSERT IGNORE + kunci unik
+ * kelas per term dan enrolmen per murid+term), aman balapan
+ * dua pemicu bersamaan. Riwayat term lama tidak dihapus.
+ */
+async function copyClassesAndEnrollments(
+	pool: DbPool,
+	fromTermId: number,
+	toTermId: number,
+): Promise<void> {
+	await pool.query(
+		`INSERT IGNORE INTO classes
+			(term_id, central_id, name, grade_level, homeroom_teacher_id)
+		 SELECT ?, NULL, name, grade_level, homeroom_teacher_id
+		 FROM classes WHERE term_id = ?`,
+		[toTermId, fromTermId],
+	)
+	await pool.query(
+		`INSERT IGNORE INTO enrollments
+			(student_id, class_id, term_id, central_id, status)
+		 SELECT e.student_id, nc.id, ?, NULL, 'active'
+		 FROM enrollments e
+		 JOIN classes oc ON oc.id = e.class_id
+		 JOIN classes nc ON nc.term_id = ? AND nc.name = oc.name
+		 JOIN users u ON u.id = e.student_id AND u.status = 'active'
+		 WHERE e.term_id = ? AND e.status = 'active'`,
+		[toTermId, toTermId, fromTermId],
+	)
+	await pool.query(
+		"UPDATE enrollments SET status = 'moved' WHERE term_id = ? AND status = 'active'",
+		[fromTermId],
+	)
+}
+
+/**
+ * Periode terbaru; buat tahun ajaran berjalan bila belum ada.
+ *
+ * Term lokal (central_id NULL, mode mandiri) yang sudah berakhir
+ * digulirkan otomatis ke term kalender hari ini (0.9.0): term
+ * baru dibuat, kelas + enrolmen aktif disalin apa adanya (naik
+ * kelas tetap pekerjaan admin lewat ubah anggota/impor), dan
+ * enrolmen term lama ditutup moved. Tanpa ini buku Paket mati
+ * sesudah term pertama berakhir karena tidak ada term aktif.
+ * Term pusat (central_id terisi) TIDAK pernah digulirkan lokal —
+ * periode berikutnya milik GezyLogin dan datang lewat
+ * sinkronisasi. `createIfMissing: false` untuk pemicu sirkulasi:
+ * hanya menggulirkan term lokal yang sudah ada, tidak membuat
+ * term pertama (itu tetap jalur kelas/impor seperti semula).
+ */
+export async function ensureCurrentTermId(
+	pool: DbPool,
+	now = new Date(),
+	opts: { createIfMissing?: boolean } = {},
+): Promise<number> {
+	const today = jakartaDateKey(now)
+	const [rows] = await pool.query<
+		(RowDataPacket & {
+			id: number
+			central_id: number | null
+			ends_on: Date | string
+		})[]
+	>('SELECT id, central_id, ends_on FROM terms ORDER BY id DESC LIMIT 1')
+	const latest = rows[0]
+	if (latest === undefined) {
+		if (opts.createIfMissing === false) return 0
+		return createCalendarTerm(pool, calendarTermForDate(today))
+	}
+	const latestId = Number(latest.id)
+	// Masih berjalan / mulai di masa depan / milik pusat: apa adanya.
+	if (dateOnly(latest.ends_on) >= today) return latestId
+	if (latest.central_id !== null) return latestId
+	const newTermId = await createCalendarTerm(pool, calendarTermForDate(today))
+	if (newTermId === latestId || !(newTermId > 0)) return latestId
+	await copyClassesAndEnrollments(pool, latestId, newTermId)
+	return newTermId
 }
 
 // ---------------------------------------------------------------------------

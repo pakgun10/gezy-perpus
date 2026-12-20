@@ -88,7 +88,7 @@ const REPORT_LOAN_SELECT = `SELECT l.id, b.title, cp.barcode,
 	JOIN collection_types t ON t.id = b.collection_type_id
 	JOIN users u ON u.id = l.member_id
 	LEFT JOIN enrollments e
-	  ON e.student_id = u.id AND e.status = 'active'
+	  ON e.student_id = u.id AND e.status = 'active' AND e.term_id = (SELECT MAX(id) FROM terms)
 	LEFT JOIN classes c ON c.id = e.class_id`
 
 function mapReportLoan(r: ReportLoanRow, now = new Date()) {
@@ -345,7 +345,7 @@ export function createReportApp(pool: DbPool, sessions: SessionService) {
 			JOIN books b ON b.id = cp.book_id
 			JOIN users u ON u.id = l.member_id
 			LEFT JOIN enrollments e
-			  ON e.student_id = u.id AND e.status = 'active'
+			  ON e.student_id = u.id AND e.status = 'active' AND e.term_id = (SELECT MAX(id) FROM terms)
 			LEFT JOIN classes c ON c.id = e.class_id`
 		const [allRows] = await pool.query<FineReportRow[]>(
 			`${select} ${whereSql} ORDER BY l.returned_at DESC, l.id DESC LIMIT ?`,

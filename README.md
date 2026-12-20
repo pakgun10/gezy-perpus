@@ -10,6 +10,26 @@ Peran: `admin`, `petugas`, `guru`, `murid`.
 Rencana lengkap: `docs/RENCANA.md` (disetujui owner 2026-12-13).
 Deploy: `docs/DEPLOY.md`. Pilot: `docs/PILOT.md`. Operasional: `docs/OPS.md`.
 
+## Status 0.9.0 — tutup enrolmen term lama + term mandiri otomatis
+
+Perbaikan sebelum semester Genap (audit ganti periode nomor 4).
+Enrolmen term aktif yang dibuat/dipastikan sinkronisasi menutup
+enrolmen aktif term lain murid itu jadi `moved` (baris lama tetap
+tersimpan sebagai riwayat), dan semua join kelas
+(pinjaman/anggota/laporan/dashboard) disaring ke enrolmen aktif
+term terbaru supaya tampilan tidak dobel sesudah ganti semester.
+Reservasi menunggu/siap anggota nonaktif dibatalkan sesudah
+sinkronisasi terapkan, saat anggota dinonaktifkan lokal, dan oleh
+pekerjaan berkala; eksemplar siap diteruskan ke antrean aktif
+berikutnya. Mode mandiri: term lokal yang sudah berakhir
+digulirkan otomatis ke term kalender berikutnya (kelas + enrolmen
+aktif disalin apa adanya, enrolmen lama ditutup) saat pinjam/
+perpanjang, pekerjaan berkala, buat kelas, dan impor — buku Paket
+tidak mati sesudah term pertama berakhir; naik kelas tetap
+pekerjaan admin. Term pusat tidak pernah digulirkan lokal.
+Saklar kelola lokal, paket mandiri, dan naik/turun app_admin
+tidak berubah. Tanpa migrasi baru.
+
 ## Status 0.8.0 — naik/turun app_admin berlingkup
 
 Pengguna tertaut pusat diselaraskan peran lokalnya mengikuti

@@ -29,12 +29,19 @@
  *   flag petugas utuh) dan sesi lamanya dicabut. Penurunan admin
  *   aktif terakhir ditahan + dicatat. App_admin non-mengajar
  *   ditarik lewat /api/directory/staff.
+ * - Enrolmen term aktif dibuat/dipastikan -> enrolmen aktif term
+ *   lain murid itu ditutup jadi moved (0.9.0), supaya pinjaman/
+ *   anggota/laporan tidak tampil dobel sesudah ganti semester;
+ *   baris enrolmen lama tetap tersimpan sebagai riwayat. Sesudah
+ *   terapkan, reservasi menunggu/siap anggota nonaktif dibatalkan
+ *   (antrean diteruskan ke anggota aktif berikutnya).
  * - Orang tua tidak disinkronkan (tidak ada peran ortu lokal).
  * - Data kerja perpustakaan tidak pernah disentuh sinkronisasi.
  */
 
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import { effectiveLocalRole, type Role } from '../auth/gezylogin.js'
+import { cancelReservationsOfDeactivatedMembers } from '../circulation/service.js'
 import type { GezyLoginConfig } from '../config.js'
 import type { DbPool } from '../db/pool.js'
 import {
@@ -769,6 +776,7 @@ export function planSync(
 	}
 
 	// 4) Murid + enrolmen aktif.
+	let enrolmenTermLamaDitutup = 0
 	const activeCentralStudentIds = new Set<number>()
 	for (const [sid, enrollment] of central.enrollmentByStudent) {
 		const sub = String(sid)
@@ -849,6 +857,34 @@ export function planSync(
 		} else {
 			bump(counts, 'enrolmen', 'dilewati')
 		}
+		// Enrolmen aktif term aktif sudah pasti ada: tutup enrolmen
+		// aktif term LAIN murid ini jadi moved (0.9.0). Tanpa ini
+		// murid lanjut punya 2-3 enrolmen aktif dan join kelas
+		// menggandakan pinjaman/anggota/laporan. Baris lama tidak
+		// dihapus — riwayat kelas semester lalu tetap tersimpan.
+		for (const lama of ctx.enrollments) {
+			if (
+				lama.studentId === userRow.id &&
+				lama.termId !== termId &&
+				lama.status === 'active'
+			) {
+				actions.push({
+					kind: 'update-enrollment',
+					id: lama.id,
+					classId: lama.classId,
+					centralId: lama.centralId ?? 0,
+					status: 'moved',
+				})
+				lama.status = 'moved'
+				enrolmenTermLamaDitutup++
+				bump(counts, 'enrolmen', 'diperbarui')
+			}
+		}
+	}
+	if (enrolmenTermLamaDitutup > 0) {
+		catatan.push(
+			`${enrolmenTermLamaDitutup} enrolmen aktif term lama ditutup (moved) karena muridnya sudah punya enrolmen term aktif; riwayat kelas lama tetap tersimpan.`,
+		)
 	}
 	for (const e of central.closedEnrollments) {
 		if (!activeCentralStudentIds.has(e.studentUserId)) {
@@ -1599,6 +1635,15 @@ async function executeSync(
 		catatan.push(...plan.catatan)
 		if (write) {
 			await applyActions(pool, plan.actions)
+			// Reservasi anggota yang kini nonaktif (lulusan/hilang
+			// dari pusat) dibatalkan supaya tidak menyumbat antrean;
+			// eksemplar siap diteruskan ke antrean aktif berikutnya.
+			const dibatalkan = await cancelReservationsOfDeactivatedMembers(pool)
+			if (dibatalkan > 0) {
+				catatan.push(
+					`${dibatalkan} reservasi anggota nonaktif dibatalkan; antrean diteruskan ke anggota aktif berikutnya.`,
+				)
+			}
 		} else {
 			catatan.push(
 				`Simulasi: ${plan.actions.length} perubahan direncanakan, tidak ada data master yang ditulis.`,

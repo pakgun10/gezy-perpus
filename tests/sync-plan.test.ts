@@ -276,6 +276,110 @@ describe('planSync', () => {
 		expect(plan.catatan.join(' ')).toContain('Admin Lokal')
 	})
 
+	test('Genap: enrolmen term aktif menutup enrolmen aktif term lain jadi moved (0.9.0)', () => {
+		const central = centralBasic()
+		central.period = {
+			id: 4,
+			academicYear: '2026/2027',
+			semester: 'Genap',
+			startsOn: null,
+			endsOn: null,
+		}
+		central.classes = [
+			{
+				id: 60,
+				periodId: 4,
+				code: '7.5',
+				name: 'Kelas 7.5',
+				wali: { sub: '100', name: 'Guru Wali', username: 'guru1' },
+			},
+		]
+		central.enrollmentByStudent = new Map([[200, enrollment(902, 200, 60)]])
+		const snapshot: LocalSnapshot = {
+			users: [
+				localUser({
+					id: 2,
+					idpSubject: '100',
+					centralUserId: 100,
+					fullName: 'Guru Wali',
+					username: 'guru1',
+					phone: '0811',
+					school: 'SMP Negeri 1 Punggur',
+					role: 'guru',
+					centralRole: 'guru',
+				}),
+				localUser({
+					id: 7,
+					idpSubject: '200',
+					centralUserId: 200,
+					fullName: 'Murid Satu',
+					username: '00123',
+					school: 'SMP Negeri 1 Punggur',
+					role: 'murid',
+					centralRole: 'murid',
+				}),
+			],
+			years: [
+				{
+					id: 1,
+					name: '2026/2027',
+					startsOn: '2026-07-01',
+					endsOn: '2027-06-30',
+				},
+			],
+			terms: [
+				{
+					id: 5,
+					academicYearId: 1,
+					centralId: 3,
+					name: 'Ganjil-2026/2027',
+					startsOn: '2026-07-01',
+					endsOn: '2026-12-31',
+				},
+			],
+			classes: [
+				{
+					id: 10,
+					termId: 5,
+					centralId: 50,
+					name: 'VII-5',
+					gradeLevel: 7,
+					homeroomTeacherId: 2,
+				},
+			],
+			enrollments: [
+				{
+					id: 20,
+					studentId: 7,
+					classId: 10,
+					termId: 5,
+					centralId: 900,
+					status: 'active',
+				},
+				{
+					id: 21,
+					studentId: 7,
+					classId: 9,
+					termId: 2,
+					centralId: 700,
+					status: 'active',
+				},
+			],
+		}
+		const plan = planSync(snapshot, central)
+		expect(plan.counts.periode?.dibuat).toBe(1)
+		expect(plan.counts.enrolmen?.dibuat).toBe(1)
+		expect(plan.counts.enrolmen?.diperbarui).toBe(2)
+		const moved = plan.actions
+			.filter((a) => a.kind === 'update-enrollment' && a.status === 'moved')
+			.map((a) => a.id)
+			.sort()
+		expect(moved).toEqual([20, 21])
+		expect(plan.catatan.join(' ')).toContain(
+			'2 enrolmen aktif term lama ditutup',
+		)
+	})
+
 	test('kelas tak terpetakan dan murid kelasnya gagal menjadi Baris Gagal', () => {
 		const central = centralBasic()
 		central.classes = [

@@ -145,7 +145,9 @@ export function createApiApp(pool: DbPool, deps: ApiDeps) {
 			)
 			const [enrolRows] = await pool.query<
 				(RowDataPacket & { total: number })[]
-			>("SELECT COUNT(*) AS total FROM enrollments WHERE status = 'active'")
+			>(
+				"SELECT COUNT(*) AS total FROM enrollments WHERE status = 'active' AND term_id = (SELECT MAX(id) FROM terms)",
+			)
 			const [catalogRows] = await pool.query<
 				(RowDataPacket & {
 					titles: number
@@ -289,7 +291,7 @@ export function createApiApp(pool: DbPool, deps: ApiDeps) {
 			const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''
 			const fromSql = `FROM users u
 				LEFT JOIN enrollments e
-				  ON e.student_id = u.id AND e.status = 'active'
+				  ON e.student_id = u.id AND e.status = 'active' AND e.term_id = (SELECT MAX(id) FROM terms)
 				LEFT JOIN classes c ON c.id = e.class_id`
 			const [countRows] = await pool.query<
 				(RowDataPacket & { total: number })[]

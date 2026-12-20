@@ -21,6 +21,7 @@ import {
 	MIN_PASSWORD_LENGTH,
 } from '../auth/local.js'
 import type { SessionService } from '../auth/sessions.js'
+import { cancelReservationsOfDeactivatedMembers } from '../circulation/service.js'
 import type { GezyLoginConfig } from '../config.js'
 import type { DbPool } from '../db/pool.js'
 import {
@@ -178,12 +179,22 @@ export function createLocalApp(pool: DbPool, deps: LocalDeps) {
 				async ({ request, params, body }) => {
 					const principal = await requireAdmin(request)
 					// Tuas darurat: tidak dikunci saklar.
-					return setMemberStatus(
+					const hasil = await setMemberStatus(
 						pool,
 						principal.id,
 						idParam(params.id),
 						bodyObject(body).status,
 					)
+					if (hasil.status === 'deactivated') {
+						// Reservasi anggota nonaktif dibatalkan (0.9.0)
+						// supaya tidak menyumbat antrean; kegagalan
+						// sweep tidak menggagalkan penonaktifan —
+						// pekerjaan berkala mengulanginya.
+						await cancelReservationsOfDeactivatedMembers(pool).catch(
+							() => undefined,
+						)
+					}
+					return hasil
 				},
 			)
 			.post(

@@ -11,11 +11,18 @@
  * b. Buat notifikasi jatuh tempo H-2..hari-H, terlambat, dan
  *    reservasi siap (INSERT IGNORE + dedup_key unik per hari).
  * c. Bersihkan sesi dan login_states kedaluwarsa.
+ * d. Gulirkan term lokal mandiri yang sudah berakhir ke term
+ *    kalender berikutnya (0.9.0, kelas+enrolmen disalin) supaya
+ *    buku Paket tidak mati; term pusat tidak disentuh.
+ * e. Batalkan reservasi menunggu/siap anggota nonaktif (0.9.0)
+ *    supaya lulusan tidak menyumbat antrean.
  */
 
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import { reservationReadyUntil } from '../circulation/circulation.js'
+import { cancelReservationsOfDeactivatedMembers } from '../circulation/service.js'
 import type { DbPool } from '../db/pool.js'
+import { ensureCurrentTermId } from '../local/members.js'
 import {
 	planNotifications,
 	planReservationReleases,
@@ -28,6 +35,8 @@ export interface PeriodicResult {
 	notificationsCreated: number
 	sessionsCleaned: number
 	loginStatesCleaned: number
+	currentTermId: number
+	cancelledDeactivatedReservations: number
 	failures: string[]
 }
 
@@ -59,8 +68,10 @@ async function releaseExpiredReservations(
 			reserved_at: Date | string
 		})[]
 	>(
-		`SELECT id, book_id, member_id, reserved_at FROM reservations
-		 WHERE status = 'menunggu' ORDER BY reserved_at, id`,
+		`SELECT r.id, r.book_id, r.member_id, r.reserved_at
+		 FROM reservations r JOIN users u ON u.id = r.member_id
+		 WHERE r.status = 'menunggu' AND u.status = 'active'
+		 ORDER BY r.reserved_at, r.id`,
 	)
 	const releases = planReservationReleases({
 		ready: readyRows.map((r) => ({
@@ -243,6 +254,8 @@ export async function runPeriodicJobs(
 		notificationsCreated: 0,
 		sessionsCleaned: 0,
 		loginStatesCleaned: 0,
+		currentTermId: 0,
+		cancelledDeactivatedReservations: 0,
 		failures: [],
 	}
 	const tasks: [string, () => Promise<void>][] = [
@@ -259,6 +272,21 @@ export async function runPeriodicJobs(
 			'notifikasi',
 			async () => {
 				result.notificationsCreated = await createNotifications(pool, now)
+			},
+		],
+		[
+			'term-mandiri',
+			async () => {
+				result.currentTermId = await ensureCurrentTermId(pool, now, {
+					createIfMissing: false,
+				})
+			},
+		],
+		[
+			'batalkan-reservasi-nonaktif',
+			async () => {
+				result.cancelledDeactivatedReservations =
+					await cancelReservationsOfDeactivatedMembers(pool, now)
 			},
 		],
 		[
@@ -285,10 +313,12 @@ export async function runPeriodicJobs(
 		result.releasedReservations > 0 ||
 		result.notificationsCreated > 0 ||
 		result.sessionsCleaned > 0 ||
-		result.loginStatesCleaned > 0
+		result.loginStatesCleaned > 0 ||
+		result.cancelledDeactivatedReservations > 0
 	) {
 		console.log(
 			`[berkala] reservasi dilepas ${result.releasedReservations}, ` +
+				`reservasi nonaktif dibatalkan ${result.cancelledDeactivatedReservations}, ` +
 				`notifikasi baru ${result.notificationsCreated}, ` +
 				`sesi dibersihkan ${result.sessionsCleaned}, ` +
 				`login_states dibersihkan ${result.loginStatesCleaned}`,

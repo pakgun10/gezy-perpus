@@ -8,7 +8,7 @@ import type { createAuthApp } from './http/auth-routes.js'
 import { AppError } from './http/errors.js'
 
 export const SERVICE_NAME = 'gezy-perpus'
-export const SERVICE_VERSION = '0.8.0'
+export const SERVICE_VERSION = '0.9.0'
 export const MAX_REQUEST_BODY_BYTES = 1024 * 1024
 
 export interface CreateAppOptions {

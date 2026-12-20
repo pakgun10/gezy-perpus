@@ -83,7 +83,7 @@ async function listLoans(
 		JOIN books b ON b.id = cp.book_id
 		JOIN users u ON u.id = l.member_id
 		LEFT JOIN enrollments e
-		  ON e.student_id = u.id AND e.status = 'active'`
+		  ON e.student_id = u.id AND e.status = 'active' AND e.term_id = (SELECT MAX(id) FROM terms)`
 	const [countRows] = await pool.query<(RowDataPacket & { total: number })[]>(
 		`SELECT COUNT(*) AS total ${fromSql} ${whereSql}`,
 		params,
@@ -278,7 +278,7 @@ export function createCirculationApp(pool: DbPool, sessions: SessionService) {
 				        c.name AS class_name
 				 FROM users u
 				 LEFT JOIN enrollments e
-				   ON e.student_id = u.id AND e.status = 'active'
+				   ON e.student_id = u.id AND e.status = 'active' AND e.term_id = (SELECT MAX(id) FROM terms)
 				 LEFT JOIN classes c ON c.id = e.class_id
 				 WHERE u.username = ? OR u.full_name LIKE ?
 				    OR u.username LIKE ?

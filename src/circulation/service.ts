@@ -22,6 +22,7 @@ import type {
 import type { Role } from '../auth/gezylogin.js'
 import type { DbPool } from '../db/pool.js'
 import { ConflictError, NotFoundError } from '../http/errors.js'
+import { ensureCurrentTermId } from '../local/members.js'
 import {
 	assertQuota,
 	type CollectionRule,
@@ -99,6 +100,9 @@ interface LoanRow extends RowDataPacket {
 	status: string
 }
 
+// Join kelas selalu ke enrolmen aktif term TERBARU (0.9.0):
+// enrolmen term lama yang belum tertutup tidak menggandakan
+// baris pinjaman/anggota/laporan sesudah ganti semester.
 const LOAN_SELECT = `SELECT l.id, l.copy_id, cp.barcode, cp.book_id,
 		b.title, b.collection_type_id, t.name AS collection_type_name,
 		l.member_id, u.full_name AS member_name,
@@ -112,7 +116,7 @@ const LOAN_SELECT = `SELECT l.id, l.copy_id, cp.barcode, cp.book_id,
 	JOIN collection_types t ON t.id = b.collection_type_id
 	JOIN users u ON u.id = l.member_id
 	LEFT JOIN enrollments e
-	  ON e.student_id = u.id AND e.status = 'active'
+	  ON e.student_id = u.id AND e.status = 'active' AND e.term_id = (SELECT MAX(id) FROM terms)
 	LEFT JOIN classes c ON c.id = e.class_id`
 
 function iso(value: Date | string | null): string | null {
@@ -265,7 +269,7 @@ export async function memberSummary(
 		        c.name AS class_name
 		 FROM users u
 		 LEFT JOIN enrollments e
-		   ON e.student_id = u.id AND e.status = 'active'
+		   ON e.student_id = u.id AND e.status = 'active' AND e.term_id = (SELECT MAX(id) FROM terms)
 		 LEFT JOIN classes c ON c.id = e.class_id
 		 WHERE u.id = ?`,
 		[memberId],
@@ -340,6 +344,14 @@ export async function borrowCopy(
 	},
 ): Promise<{ loan: LoanView; warnings: string[] }> {
 	const now = input.now ?? new Date()
+	// Mode mandiri melewati batas term: term kalender berikutnya
+	// dibuat + kelas/enrolmen disalin dulu (0.9.0) supaya buku
+	// Paket tidak mati. Term pusat (central_id terisi) tidak
+	// pernah digulirkan lokal; kegagalan di sini tidak memblokir
+	// pinjaman umum — Paket akan galat jelas seperti semula.
+	await ensureCurrentTermId(pool, now, { createIfMissing: false }).catch(
+		() => undefined,
+	)
 	return withTransaction(pool, async (conn) => {
 		// Anggota dikunci dulu (kuota), lalu eksemplar.
 		const memberWhere = input.memberId !== null ? 'u.id = ?' : 'u.username = ?'
@@ -400,9 +412,11 @@ export async function borrowCopy(
 				ready_copy_id: number | null
 			})[]
 		>(
-			`SELECT id, member_id, status, ready_copy_id FROM reservations
-			 WHERE book_id = ? AND status IN ('menunggu', 'siap')
-			 ORDER BY reserved_at, id FOR UPDATE`,
+			`SELECT r.id, r.member_id, r.status, r.ready_copy_id
+			 FROM reservations r JOIN users mu ON mu.id = r.member_id
+			 WHERE r.book_id = ? AND r.status IN ('menunggu', 'siap')
+			   AND mu.status = 'active'
+			 ORDER BY r.reserved_at, r.id FOR UPDATE`,
 			[copy.book_id],
 		)
 		const readyForCopy = reservations.find(
@@ -523,6 +537,9 @@ export async function returnLoan(
 	} | null
 }> {
 	const now = input.now ?? new Date()
+	await ensureCurrentTermId(pool, now, { createIfMissing: false }).catch(
+		() => undefined,
+	)
 	return withTransaction(pool, async (conn) => {
 		const where = input.loanId !== undefined ? 'l.id = ?' : 'cp.barcode = ?'
 		const param = input.loanId ?? input.barcode
@@ -574,7 +591,7 @@ export async function returnLoan(
 		>(
 			`SELECT r.id, r.member_id, u.full_name AS member_name
 			 FROM reservations r JOIN users u ON u.id = r.member_id
-			 WHERE r.book_id = ? AND r.status = 'menunggu'
+			 WHERE r.book_id = ? AND r.status = 'menunggu' AND u.status = 'active'
 			 ORDER BY r.reserved_at, r.id LIMIT 1 FOR UPDATE`,
 			[loan.book_id],
 		)
@@ -622,6 +639,9 @@ export async function renewLoan(
 	},
 ): Promise<{ loan: LoanView }> {
 	const now = input.now ?? new Date()
+	await ensureCurrentTermId(pool, now, { createIfMissing: false }).catch(
+		() => undefined,
+	)
 	return withTransaction(pool, async (conn) => {
 		const where = input.loanId !== undefined ? 'l.id = ?' : 'cp.barcode = ?'
 		const param = input.loanId ?? input.barcode
@@ -663,8 +683,10 @@ export async function renewLoan(
 		}
 		const rule = mapRule(ruleRow)
 		const [queue] = await conn.query<(RowDataPacket & { total: number })[]>(
-			`SELECT COUNT(*) AS total FROM reservations
-			 WHERE book_id = ? AND status = 'menunggu'`,
+			`SELECT COUNT(*) AS total FROM reservations r
+			 JOIN users u ON u.id = r.member_id
+			 WHERE r.book_id = ? AND r.status = 'menunggu'
+			   AND u.status = 'active'`,
 			[loan.book_id],
 		)
 		const check = checkRenewal({
@@ -926,7 +948,7 @@ export async function cancelReservation(
 			>(
 				`SELECT r.id, u.full_name AS member_name
 				 FROM reservations r JOIN users u ON u.id = r.member_id
-				 WHERE r.book_id = ? AND r.status = 'menunggu'
+				 WHERE r.book_id = ? AND r.status = 'menunggu' AND u.status = 'active'
 				 ORDER BY r.reserved_at, r.id LIMIT 1 FOR UPDATE`,
 				[reservation.book_id],
 			)
@@ -948,6 +970,47 @@ export async function cancelReservation(
 		}
 		return { cancelled: reservation.id, reservationReadyFor }
 	})
+}
+
+/**
+ * Batalkan reservasi menunggu/siap milik anggota nonaktif
+ * (0.9.0): lulusan/hilang dari pusat tidak menyumbat antrean.
+ * Pembatalan memakai cancelReservation yang sama dengan rute
+ * petugas, jadi eksemplar siap diteruskan ke antrean aktif
+ * berikutnya atau kembali tersedia. Diulang sampai bersih
+ * karena promosi lama bisa saja sudah menunjuk anggota yang
+ * kini nonaktif. Mengembalikan jumlah reservasi dibatalkan.
+ */
+export async function cancelReservationsOfDeactivatedMembers(
+	pool: DbPool,
+	now = new Date(),
+): Promise<number> {
+	let cancelled = 0
+	for (let putaran = 0; putaran < 20; putaran++) {
+		const [rows] = await pool.query<(RowDataPacket & { id: number })[]>(
+			`SELECT r.id FROM reservations r
+			 JOIN users u ON u.id = r.member_id
+			 WHERE r.status IN ('menunggu', 'siap')
+			   AND u.status = 'deactivated'
+			 ORDER BY r.reserved_at, r.id LIMIT 200`,
+		)
+		if (rows.length === 0) break
+		for (const row of rows) {
+			try {
+				await cancelReservation(pool, {
+					reservationId: Number(row.id),
+					actorId: 0,
+					actorRole: 'admin',
+					now,
+				})
+				cancelled++
+			} catch {
+				// Sudah dibatalkan/diambil jalur lain di tengah jalan;
+				// putaran berikutnya memastikan sisanya bersih.
+			}
+		}
+	}
+	return cancelled
 }
 
 export type { LoanRow, RuleRow }
