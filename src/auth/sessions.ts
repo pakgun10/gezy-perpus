@@ -133,6 +133,33 @@ export class SessionService {
 		}
 	}
 
+	/**
+	 * Sesi login lokal (0.7.0): tanpa token pusat. access_token_enc
+	 * kosong adalah penandanya; umur mengikuti SESSION_TTL_SECONDS
+	 * yang sama dengan sesi SSO.
+	 */
+	async createLocalSession(
+		userId: number,
+		nowMs: number = Date.now(),
+	): Promise<{ sessionId: string; cookie: string }> {
+		const sessionId = randomBytes(32).toString('hex')
+		const expiresAt = new Date(nowMs + SESSION_TTL_SECONDS * 1000)
+		await this.pool.query<ResultSetHeader>(
+			`INSERT INTO sessions
+				(id, user_id, refresh_token_enc, access_token_enc, access_token_expires_at, expires_at)
+			 VALUES (?, ?, '', '', ?, ?)`,
+			[sessionId, userId, expiresAt, expiresAt],
+		)
+		return {
+			sessionId,
+			cookie: sessionCookieValue(
+				sessionId,
+				SESSION_TTL_SECONDS,
+				this.cookieSecure,
+			),
+		}
+	}
+
 	/** User id dari cookie sesi, atau null bila tidak ada sesi sah. */
 	async resolveSession(request: Request): Promise<{ userId: number } | null> {
 		const sessionId = parseCookies(request.headers.get('cookie'))[
@@ -150,6 +177,8 @@ export class SessionService {
 			await this.destroySession(sessionId)
 			return null
 		}
+		// Sesi lokal (0.7.0): tidak ada token yang perlu disegarkan.
+		if (row.access_token_enc === '') return { userId: row.user_id }
 		if ((row.access_token_expires_at?.getTime() ?? 0) > nowMs + 60 * 1000) {
 			return { userId: row.user_id }
 		}

@@ -86,6 +86,12 @@ export function createAuthApp(
 	options: AuthAppOptions = {},
 ) {
 	const startLogin = async ({ query }: { query: Record<string, unknown> }) => {
+		if (!config.integrated) {
+			// Mode mandiri: tidak ada GezyLogin yang dituju.
+			throw new ValidationError(
+				'Mode mandiri: masuk memakai username dan kata sandi lokal di halaman utama.',
+			)
+		}
 		const state = randomTokenString()
 		const nonce = randomTokenString()
 		const pkce = createPkcePair()
@@ -210,9 +216,14 @@ export function createAuthApp(
 						role: string
 						role_override: number
 						status: string
+						must_change_password: number
+						has_local_password: number
 					})[]
 				>(
-					'SELECT id, full_name, username, email, school, role, role_override, status FROM users WHERE id = ?',
+					`SELECT id, full_name, username, email, school, role, role_override, status,
+					        must_change_password,
+					        (password_hash IS NOT NULL) AS has_local_password
+					 FROM users WHERE id = ?`,
 					[resolved.userId],
 				)
 				const user = rows[0]
@@ -227,6 +238,9 @@ export function createAuthApp(
 					username: user.username,
 					email: user.email,
 					school: user.school,
+					mustChangePassword: Number(user.must_change_password) === 1,
+					hasLocalPassword: Number(user.has_local_password) === 1,
+					integrated: config.integrated,
 				}
 			}),
 	)

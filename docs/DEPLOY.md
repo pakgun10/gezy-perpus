@@ -263,6 +263,39 @@ curl -s https://perpus.pakgun.web.id/health
 sekalian membawa 0.5.1 (eksemplar massal) dan 0.5.2 (zona
 waktu).
 
+## 14. Update ke 0.7.0 (paket mandiri)
+
+Ada migrasi aditif `006_standalone.sql` (kolom sandi lokal),
+wajib dijalankan sebelum restart. Tanpa dependensi baru.
+Instalasi terintegrasi tidak berubah perilakunya; seed admin
+awal hanya jalan bila tabel users benar-benar kosong.
+
+```bash
+cd /srv/gezyperpus
+git pull
+bun install --frozen-lockfile
+bun run migrate
+sudo systemctl restart gezyperpus
+curl -s https://perpus.pakgun.web.id/health
+```
+
+`/health` harus menjawab versi `0.7.0`.
+
+### Install mandiri di sekolah lain (tanpa GezyLogin)
+
+Sama seperti install biasa (database + `.env` + migrasi +
+service), bedanya di `.env`:
+
+```ini
+GEZYLOGIN_ISSUER=
+GEZYLOGIN_CLIENT_SECRET=
+```
+
+`SESSION_KEY` tetap wajib (enkripsi sesi). Sesudah service
+jalan, buka aplikasinya dan masuk sebagai `admin` / `admin123`,
+ganti sandinya, atur nama sekolah di Pengaturan, buat kelas,
+lalu impor anggota dari CSV di halaman Anggota.
+
 ## Update berikutnya
 
 ```bash

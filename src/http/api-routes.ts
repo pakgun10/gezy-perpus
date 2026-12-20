@@ -34,6 +34,7 @@ import type { SchoolNameService } from '../school/school-name.js'
 import { createCatalogApp } from './catalog-routes.js'
 import { createCirculationApp } from './circulation-routes.js'
 import { ConflictError, NotFoundError, ValidationError } from './errors.js'
+import { createLocalApp } from './local-routes.js'
 import { requireRole, resolvePrincipal } from './principal.js'
 import { createReportApp } from './report-routes.js'
 
@@ -61,10 +62,13 @@ interface MemberRow extends RowDataPacket {
 	full_name: string
 	username: string | null
 	phone: string | null
+	email: string | null
 	role: Role
 	central_role: string | null
 	role_override: number
 	status: string
+	central_user_id: number | null
+	has_local_password: number
 	class_id: number | null
 	class_name: string | null
 }
@@ -85,6 +89,17 @@ export function createApiApp(pool: DbPool, deps: ApiDeps) {
 		})
 		.get('/api/v1/apps', async ({ request }) => {
 			const principal = await resolvePrincipal(pool, deps.sessions, request)
+			if (!deps.config.integrated) {
+				// Mode mandiri: tidak ada pengalih aplikasi/portal.
+				return {
+					apps: [],
+					portal: '',
+					source: 'fallback' as const,
+					schoolName: null,
+					schoolFooterText: null,
+					schoolLocalMasterManagement: null,
+				}
+			}
 			const sub = centralSubOf({
 				centralUserId: principal.centralUserId,
 				idpSubject: principal.idpSubject,
@@ -205,11 +220,12 @@ export function createApiApp(pool: DbPool, deps: ApiDeps) {
 					id: number
 					name: string
 					grade_level: number
+					central_id: number | null
 					homeroom_name: string | null
 					students: number
 				})[]
 			>(
-				`SELECT c.id, c.name, c.grade_level,
+				`SELECT c.id, c.name, c.grade_level, c.central_id,
 				        w.full_name AS homeroom_name,
 				        COUNT(e.id) AS students
 				 FROM classes c
@@ -217,7 +233,7 @@ export function createApiApp(pool: DbPool, deps: ApiDeps) {
 				 LEFT JOIN enrollments e
 				   ON e.class_id = c.id AND e.status = 'active'
 				 WHERE c.term_id = (SELECT MAX(id) FROM terms)
-				 GROUP BY c.id, c.name, c.grade_level, w.full_name
+				 GROUP BY c.id, c.name, c.grade_level, c.central_id, w.full_name
 				 ORDER BY c.grade_level, c.name`,
 			)
 			return {
@@ -227,6 +243,9 @@ export function createApiApp(pool: DbPool, deps: ApiDeps) {
 					gradeLevel: Number(r.grade_level),
 					homeroomTeacher: r.homeroom_name,
 					students: Number(r.students),
+					// Kelas lokal (0.7.0) boleh diubah/dihapus admin;
+					// kelas pusat cermin GezyLogin.
+					local: r.central_id === null,
 				})),
 			}
 		})
@@ -277,8 +296,10 @@ export function createApiApp(pool: DbPool, deps: ApiDeps) {
 			>(`SELECT COUNT(*) AS total ${fromSql} ${whereSql}`, params)
 			const total = Number(countRows[0]?.total ?? 0)
 			const [rows] = await pool.query<MemberRow[]>(
-				`SELECT u.id, u.full_name, u.username, u.phone, u.role,
+				`SELECT u.id, u.full_name, u.username, u.phone, u.email, u.role,
 				        u.central_role, u.role_override, u.status,
+				        u.central_user_id,
+				        (u.password_hash IS NOT NULL) AS has_local_password,
 				        e.class_id, c.name AS class_name
 				 ${fromSql} ${whereSql}
 				 ORDER BY u.full_name, u.id
@@ -291,10 +312,13 @@ export function createApiApp(pool: DbPool, deps: ApiDeps) {
 					fullName: r.full_name,
 					username: r.username,
 					phone: r.phone,
+					email: r.email,
 					role: r.role,
 					centralRole: r.central_role,
 					roleOverride: Number(r.role_override) === 1,
 					status: r.status,
+					central: r.central_user_id !== null,
+					hasLocalPassword: Number(r.has_local_password) === 1,
 					classId: r.class_id,
 					className: r.class_name,
 				})),
@@ -415,6 +439,13 @@ export function createApiApp(pool: DbPool, deps: ApiDeps) {
 			set.status = result.started ? 202 : 409
 			return result
 		})
+		.use(
+			createLocalApp(pool, {
+				sessions: deps.sessions,
+				config: deps.config,
+				schoolName: deps.schoolName,
+			}),
+		)
 		.use(createCatalogApp(pool, deps.sessions))
 		.use(createCirculationApp(pool, deps.sessions))
 		.use(createReportApp(pool, deps.sessions))

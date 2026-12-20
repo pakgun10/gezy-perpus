@@ -50,7 +50,8 @@ export const SYNC_NOT_CONFIGURED_HINT =
 	'mengirim secret akan memutus login SSO.'
 
 export function directoryConfigured(config: GezyLoginConfig): boolean {
-	return config.clientSecret.length > 0
+	// Mode mandiri (0.7.0) tidak pernah menyinkronkan apa pun.
+	return config.integrated && config.clientSecret.length > 0
 }
 
 // ---------------------------------------------------------------------------

@@ -63,6 +63,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
  * wajib base64 tepat 32 byte, startup gagal bila tidak ada.
  */
 export interface GezyLoginConfig {
+	/**
+	 * false = mode mandiri (0.7.0): sekolah tanpa GezyLogin.
+	 * Terdeteksi dari konfigurasi GezyLogin yang dikosongkan
+	 * eksplisit di .env — GEZYLOGIN_ISSUER= (hadir tetapi kosong)
+	 * atau GEZYLOGIN_ENABLED=false. Env yang tidak ditulis sama
+	 * sekali tetap memakai kontrak SMPN 1 Punggur (mode
+	 * terintegrasi, perilaku lama tidak berubah). Mode mandiri:
+	 * tombol SSO, sinkronisasi, dan pengalih aplikasi
+	 * disembunyikan; login lokal + CRUD anggota/kelas yang jalan.
+	 */
+	readonly integrated: boolean
 	readonly issuer: string
 	readonly clientId: string
 	readonly clientSecret: string
@@ -99,12 +110,25 @@ function parseSessionKey(raw: string | undefined): Buffer {
 export function loadGezyLoginConfig(
 	env: NodeJS.ProcessEnv = process.env,
 ): GezyLoginConfig {
-	const issuer = env.GEZYLOGIN_ISSUER?.trim() || GEZYLOGIN_CONTRACT.issuer
-	const clientId =
-		env.GEZYLOGIN_CLIENT_ID?.trim() || GEZYLOGIN_CONTRACT.clientId
-	const redirectUri =
-		env.GEZYLOGIN_REDIRECT_URI?.trim() || GEZYLOGIN_CONTRACT.redirectUri
+	// Mode mandiri: issuer dikosongkan eksplisit atau
+	// GEZYLOGIN_ENABLED=false. Keduanya tidak pernah terjadi di
+	// instalasi terintegrasi yang .env-nya terisi/tidak menulis
+	// variabel itu, jadi perilaku lama utuh.
+	const integrated = !(
+		env.GEZYLOGIN_ENABLED?.trim().toLowerCase() === 'false' ||
+		(env.GEZYLOGIN_ISSUER !== undefined && env.GEZYLOGIN_ISSUER.trim() === '')
+	)
+	const issuer = integrated
+		? env.GEZYLOGIN_ISSUER?.trim() || GEZYLOGIN_CONTRACT.issuer
+		: ''
+	const clientId = integrated
+		? env.GEZYLOGIN_CLIENT_ID?.trim() || GEZYLOGIN_CONTRACT.clientId
+		: ''
+	const redirectUri = integrated
+		? env.GEZYLOGIN_REDIRECT_URI?.trim() || GEZYLOGIN_CONTRACT.redirectUri
+		: ''
 	return {
+		integrated,
 		issuer,
 		clientId,
 		clientSecret: env.GEZYLOGIN_CLIENT_SECRET?.trim() ?? '',

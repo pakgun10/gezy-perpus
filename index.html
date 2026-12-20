@@ -79,6 +79,7 @@ ul.plain{margin:8px 0;padding-left:20px}
 .form-grid label{display:grid;gap:5px;font-size:14px;font-weight:600;color:var(--muted)}
 .form-grid input,.form-grid select,.form-grid textarea{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;font-size:15px;font-weight:400}
 .form-grid .wide{grid-column:1/-1}
+.pw-wrap{display:flex;gap:6px}.pw-wrap input{flex:1;min-width:0}.pw-eye{border:1px solid var(--line);background:var(--surface);color:var(--muted);border-radius:10px;padding:0 12px;font-size:15px}
 .form-actions{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
 .checkline{display:flex;align-items:center;gap:8px;font-weight:600}
 #print-area{display:none}
@@ -139,7 +140,7 @@ main{padding:22px 16px 96px}
   </main>
   <footer class="footer">
     <div id="footer-text">© 2026 GezyTech App · Dikembangkan oleh PakGun</div>
-    <div>Versi 0.6.0</div>
+    <div>Versi 0.7.0</div>
   </footer>
 </div>
 <nav class="bottom-nav" id="bottom-nav" aria-label="Navigasi bawah"></nav>
@@ -155,6 +156,7 @@ const MENUS = [
 ]
 let me = null
 let schoolInfo = null
+let mode = { integrated: true, localMasterManagement: true }
 let current = 'beranda'
 const content = document.getElementById('page-content')
 
@@ -168,6 +170,74 @@ async function api(path, options) {
     throw new Error(body?.error?.message || `Permintaan gagal (HTTP ${res.status})`)
   }
   return body
+}
+
+// --- Login lokal + mode mandiri (0.7.0) -------------------------------------
+function pwField(name, label, autocomplete) {
+  return `<label>${label}<span class="pw-wrap"><input name="${name}" type="password" required autocomplete="${autocomplete}"><button type="button" class="pw-eye" data-pw-eye aria-label="Tampilkan kata sandi">👁</button></span></label>`
+}
+function bindPwEyes(root) {
+  root.querySelectorAll('[data-pw-eye]').forEach((b) => b.addEventListener('click', () => {
+    const input = b.parentElement.querySelector('input')
+    input.type = input.type === 'password' ? 'text' : 'password'
+    b.setAttribute('aria-label', input.type === 'password' ? 'Tampilkan kata sandi' : 'Sembunyikan kata sandi')
+  }))
+}
+function loginPanelHtml(teks) {
+  return `<section class="panel"><span class="badge">Gezy-Perpus 0.7.0</span>
+    <p>${teks}</p>
+    <form id="local-login-form"><div class="form-grid">
+      <label>Username (NIS/NIP)<input name="username" required autocomplete="username"></label>
+      ${pwField('password', 'Kata sandi', 'current-password')}
+    </div>
+    <p class="err" id="local-login-error"></p>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">Masuk</button>
+    ${mode.integrated ? '<a class="btn btn-secondary" href="/auth/sso/start">Masuk dengan GezyLogin</a>' : ''}</div></form></section>`
+}
+function bindLoginPanel() {
+  const form = document.getElementById('local-login-form')
+  if (!form) return
+  bindPwEyes(form)
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    try {
+      const r = await api('/auth/local/login', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ username: form.username.value, password: form.password.value }),
+      })
+      location.reload()
+      void r
+    } catch (err) {
+      document.getElementById('local-login-error').textContent = err.message
+    }
+  })
+}
+function changePasswordPanelHtml() {
+  return `<section class="panel"><h2>Wajib ganti kata sandi</h2>
+    <p>Kata sandi awal/reset harus diganti sebelum memakai aplikasi.</p>
+    <form id="change-pw-form"><div class="form-grid">
+      ${pwField('currentPassword', 'Kata sandi lama', 'current-password')}
+      ${pwField('newPassword', 'Kata sandi baru (minimal 8 karakter)', 'new-password')}
+    </div>
+    <p class="err" id="change-pw-error"></p>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">Ganti kata sandi</button></div></form></section>`
+}
+function bindChangePassword() {
+  const form = document.getElementById('change-pw-form')
+  if (!form) return
+  bindPwEyes(form)
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    try {
+      await api('/auth/local/change-password', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ currentPassword: form.currentPassword.value, newPassword: form.newPassword.value }),
+      })
+      location.reload()
+    } catch (err) {
+      document.getElementById('change-pw-error').textContent = err.message
+    }
+  })
 }
 function visibleMenus() {
   return MENUS.filter((m) => {
@@ -186,6 +256,7 @@ function renderNav() {
     b.addEventListener('click', () => showPage(b.dataset.menu)))
 }
 function showPage(id) {
+  if (me?.mustChangePassword) id = 'beranda'
   current = id
   const m = MENUS.find((x) => x.id === id)
   document.getElementById('page-eyebrow').textContent = m.label
@@ -207,9 +278,15 @@ function renderPlaceholder(id) {
 }
 async function renderBeranda() {
   if (!me) {
-    content.innerHTML = `<section class="panel"><span class="badge">Gezy-Perpus 0.6.0</span>
-      <p>Masuk dengan GezyLogin untuk melihat ringkasan anggota dan status sinkronisasi.</p>
-      <p><a class="btn btn-primary" href="/auth/sso/start">Masuk dengan GezyLogin</a></p></section>`
+    content.innerHTML = loginPanelHtml(mode.integrated
+      ? 'Masuk untuk melihat ringkasan anggota dan status sinkronisasi.'
+      : 'Masuk memakai username dan kata sandi lokal untuk melihat ringkasan perpustakaan.')
+    bindLoginPanel()
+    return
+  }
+  if (me.mustChangePassword) {
+    content.innerHTML = changePasswordPanelHtml()
+    bindChangePassword()
     return
   }
   content.innerHTML = '<section class="panel"><p class="muted">Memuat ringkasan…</p></section>'
@@ -239,13 +316,13 @@ async function renderBeranda() {
         <div class="card"><div class="num">${d.circulation?.dueSoon ?? 0}</div><div class="lbl">Jatuh tempo 3 hari</div></div>
         <div class="card"><div class="num">${d.circulation?.readyReservations ?? 0}</div><div class="lbl">Reservasi siap diambil</div></div>
       </div>
-      <section class="panel"><h2>Sinkronisasi Directory</h2>
+      ${mode.integrated ? `<section class="panel"><h2>Sinkronisasi Directory</h2>
         <p>${d.syncConfigured
           ? '<span class="ok">Terkonfigurasi</span> (klien confidential).'
           : '<span class="err">Belum dikonfigurasi</span> — GEZYLOGIN_CLIENT_SECRET kosong.'}</p>
         <p class="muted">Terakhir: ${lastText}</p>
         ${me.role === 'admin' ? '<p><button class="btn btn-secondary btn-small" id="goto-sync">Buka Pengaturan</button></p>' : ''}
-      </section>`
+      </section>` : ''}`
     document.getElementById('goto-sync')?.addEventListener('click', () => showPage('pengaturan'))
   } catch (e) {
     content.innerHTML = `<section class="panel"><p class="err">${esc(e.message)}</p></section>`
@@ -271,8 +348,8 @@ async function loadCatalogRefs() {
 
 async function renderKatalog() {
   if (!me) {
-    content.innerHTML = `<section class="panel"><p>Masuk dengan GezyLogin untuk mencari katalog.</p>
-      <p><a class="btn btn-primary" href="/auth/sso/start">Masuk dengan GezyLogin</a></p></section>`
+    content.innerHTML = loginPanelHtml('Masuk untuk mencari katalog.')
+    bindLoginPanel()
     return
   }
   content.innerHTML = '<section class="panel"><p class="muted">Memuat katalog…</p></section>'
@@ -693,8 +770,8 @@ function bindLoanActions(box, reload) {
 
 async function renderSirkulasi() {
   if (!me) {
-    content.innerHTML = `<section class="panel"><p>Masuk dengan GezyLogin untuk sirkulasi dan pinjaman Anda.</p>
-      <p><a class="btn btn-primary" href="/auth/sso/start">Masuk dengan GezyLogin</a></p></section>`
+    content.innerHTML = loginPanelHtml('Masuk untuk sirkulasi dan pinjaman Anda.')
+    bindLoginPanel()
     return
   }
   selectedMember = null
@@ -1083,9 +1160,18 @@ function printMemberCard(m) {
   </div>`
   window.print()
 }
+let memberClasses = []
+let editingMember = null
 async function renderAnggota() {
+  const school = await api('/api/v1/school').catch(() => null)
+  schoolInfo = school
+  const locked = school?.localMasterManagement === false
+  const isAdmin = me?.role === 'admin'
   content.innerHTML = `
-    <div id="m-saklar"></div>
+    <div id="m-saklar">${locked ? `<section class="panel"><p>Kelola pengguna &amp; kelas lokal sedang <strong>baca-saja</strong>: daftar anggota di bawah hanya untuk dilihat. Data master dikelola di Panel Admin GezyLogin lalu disinkronkan ke sini. Saklarnya diubah superadmin di Panel Admin GezyLogin &gt; Klien Aplikasi. Menetapkan/melepas petugas, reset sandi, dan aktif/nonaktif tetap boleh.</p></section>` : ''}</div>
+    ${isAdmin && !locked ? `<section class="panel" id="m-crud"></section>
+    <section class="panel" id="m-import"></section>
+    <section class="panel" id="m-classes"></section>` : ''}
     <section class="panel">
       <div class="controls">
         <input type="search" id="m-search" placeholder="Cari nama atau username…" value="${esc(memberState.search)}">
@@ -1102,18 +1188,9 @@ async function renderAnggota() {
       </div>
       <div id="m-result"><p class="muted">Memuat anggota…</p></div>
     </section>`
-  // Saklar kelola lokal baca-saja dari GezyLogin (0.6.0): anggota
-  // hanya dari pusat, jadi tidak ada form yang dikunci; banner ini
-  // menampilkan keadaannya. Flag petugas murni lokal tetap boleh.
-  api('/api/v1/school').then((school) => {
-    schoolInfo = school
-    const box = document.getElementById('m-saklar')
-    if (box && school?.localMasterManagement === false) {
-      box.innerHTML = `<section class="panel"><p>Kelola pengguna &amp; kelas lokal sedang <strong>baca-saja</strong>: daftar anggota di bawah hanya untuk dilihat. Data master dikelola di Panel Admin GezyLogin lalu disinkronkan ke sini. Saklarnya diubah superadmin di Panel Admin GezyLogin &gt; Klien Aplikasi. Menetapkan/melepas petugas perpustakaan tetap boleh karena murni lokal.</p></section>`
-    }
-  }).catch(() => { /* keadaan saklar opsional */ })
   try {
     const { classes } = await api('/api/v1/classes')
+    memberClasses = classes
     const sel = document.getElementById('m-class')
     for (const c of classes) {
       const opt = document.createElement('option')
@@ -1133,7 +1210,153 @@ async function renderAnggota() {
       memberState[key] = e.target.value; memberState.page = 1; loadMembers()
     })
   }
+  if (isAdmin && !locked) {
+    renderMemberForm()
+    renderMemberImport()
+    renderClassPanel()
+  }
   loadMembers()
+}
+function classOptions(selectedId) {
+  return `<option value="">— tanpa kelas —</option>` + memberClasses.map((c) =>
+    `<option value="${c.id}" ${String(c.id) === String(selectedId ?? '') ? 'selected' : ''}>${esc(c.name)} (${c.students})</option>`).join('')
+}
+function renderMemberForm() {
+  const box = document.getElementById('m-crud')
+  if (!box) return
+  const m = editingMember
+  box.innerHTML = `<h2>${m ? `Ubah anggota: ${esc(m.fullName)}` : 'Tambah anggota lokal'}</h2>
+    <form id="m-form"><div class="form-grid">
+      <label>Nama *<input name="fullName" required maxlength="191" value="${esc(m?.fullName ?? '')}"></label>
+      <label>Username (NIS/NIP) *<input name="username" required maxlength="100" value="${esc(m?.username ?? '')}"></label>
+      <label>Peran<select name="role">${['murid', 'guru', 'petugas', 'admin'].map((r) =>
+        `<option value="${r}" ${(m?.role ?? 'murid') === r ? 'selected' : ''}>${r}</option>`).join('')}</select></label>
+      <label>Kelas<select name="classId">${classOptions(m?.classId)}</select></label>
+      <label>Phone<input name="phone" maxlength="32" value="${esc(m?.phone ?? '')}"></label>
+      <label>Email<input name="email" maxlength="191" value="${esc(m?.email ?? '')}"></label>
+      ${m ? '' : pwField('password', 'Kata sandi awal (kosong = username, wajib diganti)', 'new-password')}
+    </div>
+    <p class="err" id="m-form-error"></p>
+    <div class="form-actions">
+      <button class="btn btn-primary btn-small" type="submit">${m ? 'Simpan perubahan' : 'Tambah anggota'}</button>
+      ${m ? '<button class="btn btn-secondary btn-small" type="button" id="m-form-cancel">Batal ubah</button>' : ''}
+    </div></form>`
+  bindPwEyes(box)
+  document.getElementById('m-form-cancel')?.addEventListener('click', () => {
+    editingMember = null
+    renderMemberForm()
+  })
+  document.getElementById('m-form').addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const form = e.target
+    const data = {
+      fullName: form.fullName.value, username: form.username.value,
+      role: form.role.value, classId: form.classId.value ? Number(form.classId.value) : null,
+      phone: form.phone.value || null, email: form.email.value || null,
+    }
+    try {
+      if (m) {
+        await api(`/api/v1/admin/members/${m.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })
+        editingMember = null
+      } else {
+        data.password = form.password.value || undefined
+        await api('/api/v1/admin/members', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })
+      }
+      renderAnggota()
+    } catch (err) {
+      document.getElementById('m-form-error').textContent = err.message
+    }
+  })
+}
+function renderMemberImport() {
+  const box = document.getElementById('m-import')
+  if (!box) return
+  box.innerHTML = `<h2>Impor anggota dari CSV</h2>
+    <p class="muted">Header wajib: <code>username,nama,peran,kelas,phone,email,password</code> (koma, kolom ID/NIS sebagai teks). Anggota yang username-nya sudah ada diperbarui; kolom kosong mempertahankan nilai lama. Kelas yang belum ada dibuatkan dan dilaporkan. Baris gagal ditampilkan beralasan.</p>
+    <p><a class="btn btn-secondary btn-small" href="/api/v1/admin/members/import/template.csv">Unduh templat CSV</a></p>
+    <form id="m-import-form"><div class="form-grid">
+      <label class="wide">Unggah berkas CSV<input name="file" type="file" accept=".csv,text/csv"></label>
+      <label class="wide">atau tempel teks CSV<textarea name="csv" rows="4" placeholder="username,nama,peran,kelas,phone,email,password"></textarea></label>
+    </div>
+    <p class="err" id="m-import-error"></p>
+    <div id="m-import-result"></div>
+    <div class="form-actions"><button class="btn btn-primary btn-small" type="submit">Impor anggota</button></div></form>`
+  document.getElementById('m-import-form').addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const form = e.target
+    const file = form.file.files?.[0]
+    try {
+      let result
+      if (file) {
+        const fd = new FormData()
+        fd.append('file', file)
+        result = await api('/api/v1/admin/members/import', { method: 'POST', body: fd })
+      } else if (form.csv.value.trim()) {
+        result = await api('/api/v1/admin/members/import', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ csv: form.csv.value }),
+        })
+      } else {
+        throw new Error('Pilih berkas CSV atau tempel teksnya dulu')
+      }
+      const gagal = result.barisGagal?.length
+        ? `<h3>Baris Gagal (${result.gagal})</h3><ul class="plain">${result.barisGagal.map((g) =>
+            `<li>Baris ${g.baris} (${esc(g.username || '—')}): ${esc(g.alasan)}</li>`).join('')}</ul>`
+        : ''
+      document.getElementById('m-import-result').innerHTML =
+        `<p class="ok">Dibuat ${result.dibuat} · diperbarui ${result.diperbarui} · gagal ${result.gagal}` +
+        `${result.kelasDibuat?.length ? ` · kelas dibuat: ${result.kelasDibuat.map(esc).join(', ')}` : ''}</p>${gagal}`
+      loadMembers()
+    } catch (err) {
+      document.getElementById('m-import-error').textContent = err.message
+    }
+  })
+}
+function renderClassPanel(editing = null) {
+  const box = document.getElementById('m-classes')
+  if (!box) return
+  const rows = memberClasses.map((c) => `<tr>
+    <td><strong>${esc(c.name)}</strong>${c.local ? '' : ' <span class="badge badge-muted">pusat</span>'}</td>
+    <td>Tingkat ${c.gradeLevel}</td><td>${c.students} anggota</td>
+    <td>${c.local ? `<button class="btn btn-secondary btn-small" data-edit-class="${c.id}">Ubah</button>
+      <button class="btn btn-secondary btn-small" data-delete-class="${c.id}">Hapus</button>` : '<span class="muted small">cermin GezyLogin</span>'}</td></tr>`).join('')
+  box.innerHTML = `<h2>Kelas lokal</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Kelas</th><th>Tingkat</th><th>Isi</th><th></th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="4" class="muted">Belum ada kelas di periode aktif.</td></tr>'}</tbody>
+    </table></div>
+    <h3>${editing ? `Ubah kelas: ${esc(editing.name)}` : 'Tambah kelas'}</h3>
+    <form id="class-form"><div class="controls">
+      <input name="name" required maxlength="20" placeholder="Nama kelas, mis. 7.1" value="${esc(editing?.name ?? '')}">
+      <input name="gradeLevel" type="number" min="1" max="12" required placeholder="Tingkat" value="${editing?.gradeLevel ?? ''}">
+      <button class="btn btn-primary btn-small" type="submit">${editing ? 'Simpan kelas' : '+ Tambah kelas'}</button>
+      ${editing ? '<button class="btn btn-secondary btn-small" type="button" id="class-cancel">Batal</button>' : ''}
+    </div></form>
+    <p class="err" id="class-error"></p>`
+  const fail = (e) => { document.getElementById('class-error').textContent = e.message }
+  box.querySelectorAll('[data-edit-class]').forEach((b) => b.addEventListener('click', () =>
+    renderClassPanel(memberClasses.find((c) => c.id === Number(b.dataset.editClass)))))
+  box.querySelectorAll('[data-delete-class]').forEach((b) => b.addEventListener('click', async () => {
+    if (!confirm('Hapus kelas ini? Hanya kelas kosong yang bisa dihapus.')) return
+    try {
+      await api(`/api/v1/admin/classes/${b.dataset.deleteClass}`, { method: 'DELETE' })
+      renderAnggota()
+    } catch (e) { fail(e) }
+  }))
+  document.getElementById('class-cancel')?.addEventListener('click', () => renderClassPanel())
+  document.getElementById('class-form').addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const form = e.target
+    const data = { name: form.name.value, gradeLevel: Number(form.gradeLevel.value) }
+    try {
+      if (editing) {
+        await api(`/api/v1/admin/classes/${editing.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })
+      } else {
+        await api('/api/v1/admin/classes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })
+      }
+      renderAnggota()
+    } catch (err) { fail(err) }
+  })
 }
 async function loadMembers() {
   const box = document.getElementById('m-result')
@@ -1155,6 +1378,17 @@ async function loadMembers() {
       }
       if (isStaff() && m.username) {
         action += ` <button class="btn btn-secondary btn-small" data-card="${m.id}">Kartu</button>`
+      }
+      if (me.role === 'admin') {
+        const locked = schoolInfo?.localMasterManagement === false
+        if (!locked) {
+          action += ` <button class="btn btn-secondary btn-small" data-edit-member="${m.id}">Ubah</button>`
+          action += ` <button class="btn btn-secondary btn-small" data-delete-member="${m.id}">Hapus</button>`
+        }
+        action += ` <button class="btn btn-secondary btn-small" data-reset-member="${m.id}">Reset sandi</button>`
+        action += m.status === 'active'
+          ? ` <button class="btn btn-secondary btn-small" data-status-member="${m.id}:deactivated">Nonaktifkan</button>`
+          : ` <button class="btn btn-secondary btn-small" data-status-member="${m.id}:active">Aktifkan</button>`
       }
       return `<tr><td><strong>${esc(m.fullName)}</strong><br><span class="muted small">${esc(m.username ?? '—')}</span></td>
         <td>${esc(m.role)}${m.roleOverride ? ' <span class="badge badge-muted">lokal</span>' : ''}</td>
@@ -1179,6 +1413,41 @@ async function loadMembers() {
     box.querySelectorAll('[data-card]').forEach((b) => b.addEventListener('click', () => {
       const m = lastMembers.find((x) => x.id === Number(b.dataset.card))
       if (m) printMemberCard(m)
+    }))
+    const memberError = (e) => { document.getElementById('m-error').textContent = e.message }
+    box.querySelectorAll('[data-edit-member]').forEach((b) => b.addEventListener('click', () => {
+      editingMember = lastMembers.find((x) => x.id === Number(b.dataset.editMember))
+      renderMemberForm()
+      document.getElementById('m-crud')?.scrollIntoView({ behavior: 'smooth' })
+    }))
+    box.querySelectorAll('[data-delete-member]').forEach((b) => b.addEventListener('click', async () => {
+      const m = lastMembers.find((x) => x.id === Number(b.dataset.deleteMember))
+      if (!confirm(`Hapus anggota ${m?.fullName ?? ''}? Hanya yang belum punya riwayat sirkulasi yang bisa dihapus.`)) return
+      try {
+        await api(`/api/v1/admin/members/${b.dataset.deleteMember}`, { method: 'DELETE' })
+        loadMembers()
+      } catch (e) { memberError(e) }
+    }))
+    box.querySelectorAll('[data-reset-member]').forEach((b) => b.addEventListener('click', async () => {
+      const password = prompt('Kata sandi baru (minimal 8 karakter). Anggota wajib menggantinya saat login berikutnya:')
+      if (!password) return
+      try {
+        await api(`/api/v1/admin/members/${b.dataset.resetMember}/reset-password`, {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ password }),
+        })
+        loadMembers()
+      } catch (e) { memberError(e) }
+    }))
+    box.querySelectorAll('[data-status-member]').forEach((b) => b.addEventListener('click', async () => {
+      const [id, status] = b.dataset.statusMember.split(':')
+      try {
+        await api(`/api/v1/admin/members/${id}/status`, {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ status }),
+        })
+        loadMembers()
+      } catch (e) { memberError(e) }
     }))
     box.querySelectorAll('[data-petugas]').forEach((b) => b.addEventListener('click', async () => {
       const [id, val] = b.dataset.petugas.split(':')
@@ -1205,10 +1474,40 @@ async function renderPengaturan() {
   content.innerHTML = `
     <div id="set-types"><section class="panel"><p class="muted">Memuat jenis koleksi…</p></section></div>
     <div id="set-categories"></div>
+    <div id="set-identity"></div>
     <div id="set-sync"></div>`
   renderCollectionTypes()
   renderCategories()
-  if (me?.role === 'admin') renderSyncPanel()
+  if (me?.role === 'admin') renderIdentityPanel()
+  if (me?.role === 'admin' && mode.integrated) renderSyncPanel()
+}
+function renderIdentityPanel() {
+  const box = document.getElementById('set-identity')
+  if (!box) return
+  box.innerHTML = `<section class="panel"><h2>Identitas Sekolah Lokal</h2>
+    <p class="muted">${mode.integrated
+      ? 'Nama sekolah tampil mengikuti GezyLogin pusat; isian lokal ini hanya dipakai bila nama pusat belum pernah terbaca.'
+      : 'Mode mandiri: nama ini tampil di sidebar, header, dan kartu anggota.'}</p>
+    <form id="identity-form"><div class="form-grid">
+      <label>Nama sekolah<input name="name" maxlength="200" value="${esc(schoolInfo?.name ?? '')}"></label>
+      <label>Teks footer<input name="footerText" maxlength="300" value="${esc(schoolInfo?.footerText ?? '')}"></label>
+    </div>
+    <p class="err" id="identity-error"></p>
+    <div class="form-actions"><button class="btn btn-primary btn-small" type="submit">Simpan identitas</button></div></form></section>`
+  document.getElementById('identity-form').addEventListener('submit', async (e) => {
+    e.preventDefault()
+    try {
+      schoolInfo = await api('/api/v1/admin/school-identity', {
+        method: 'PUT', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: e.target.name.value, footerText: e.target.footerText.value }),
+      })
+      document.getElementById('school-name').textContent = schoolInfo.name
+      document.getElementById('school-crumb').textContent = schoolInfo.name
+      document.getElementById('footer-text').textContent = schoolInfo.footerText
+    } catch (err) {
+      document.getElementById('identity-error').textContent = err.message
+    }
+  })
 }
 
 function typeRuleText(t) {
@@ -1527,6 +1826,21 @@ document.getElementById('logout-btn').addEventListener('click', async () => {
 })
 
 async function init() {
+  try {
+    mode = await api('/api/v1/mode')
+    schoolInfo = mode
+    if (mode?.name) {
+      document.getElementById('school-name').textContent = mode.name
+      document.getElementById('school-crumb').textContent = mode.name
+    }
+    if (mode?.footerText) {
+      document.getElementById('footer-text').textContent = mode.footerText
+    }
+    if (!mode.integrated) {
+      document.getElementById('apps-btn').hidden = true
+      document.getElementById('login-btn').hidden = true
+    }
+  } catch { /* mode bawaan terintegrasi */ }
   renderNav()
   showPage('beranda')
   try {

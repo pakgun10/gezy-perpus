@@ -1,6 +1,7 @@
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { GezyLoginClient } from './auth/gezylogin.js'
+import { ensureSeedAdmin } from './auth/local.js'
 import { SessionService } from './auth/sessions.js'
 import { loadConfig, loadGezyLoginConfig } from './config.js'
 import { createPool } from './db/pool.js'
@@ -18,6 +19,16 @@ const sessions = new SessionService(pool, client, gezyloginConfig.sessionKey, {
 	cookieSecure: gezyloginConfig.cookieSecure,
 })
 const schoolName = new SchoolNameService(pool, gezyloginConfig)
+// Paket mandiri (0.7.0): instalasi baru tanpa pengguna sama
+// sekali mendapat admin awal wajib ganti sandi. DB live yang
+// sudah berisi pengguna tidak disentuh; migrasi belum jalan
+// juga tidak menjatuhkan server.
+void ensureSeedAdmin(pool).catch((error) => {
+	console.error(
+		'[standalone] seed admin awal gagal (migrasi 006 belum jalan?):',
+		error instanceof Error ? error.message : error,
+	)
+})
 // Nama sekolah pusat: segarkan saat awal server + berkala TTL 6 jam
 // (selain saat sinkronisasi, sesudah login, dan dari pengalih
 // aplikasi). Pusat gagal -> cache/bawaan, tidak pernah kosong.

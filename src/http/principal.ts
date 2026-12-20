@@ -22,7 +22,7 @@ export interface Principal {
 	readonly fullName: string
 	readonly username: string | null
 	readonly centralUserId: number | null
-	readonly idpSubject: string
+	readonly idpSubject: string | null
 }
 
 interface PrincipalRow extends RowDataPacket {
@@ -31,7 +31,7 @@ interface PrincipalRow extends RowDataPacket {
 	full_name: string
 	username: string | null
 	central_user_id: number | null
-	idp_subject: string
+	idp_subject: string | null
 	status: string
 }
 

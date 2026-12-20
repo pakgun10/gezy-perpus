@@ -44,6 +44,10 @@ export const DEFAULT_FOOTER_TEXT =
 
 export const SCHOOL_NAME_SETTING_KEY = 'school_name'
 export const SCHOOL_FOOTER_SETTING_KEY = 'school_footer_text'
+/** Identitas lokal mode mandiri (0.7.0): dipakai hanya bila nama
+ * pusat belum pernah tercache; tidak pernah menimpa pusat. */
+export const LOCAL_SCHOOL_NAME_SETTING_KEY = 'local_school_name'
+export const LOCAL_FOOTER_SETTING_KEY = 'local_footer_text'
 export const LOCAL_MASTER_MANAGEMENT_SETTING_KEY = 'local_master_management'
 export const SCHOOL_NAME_TTL_MS = 6 * 60 * 60 * 1000
 export const SCHOOL_NAME_RETRY_MS = 15 * 60 * 1000
@@ -110,6 +114,8 @@ interface SchoolCache {
 	readonly name: string | null
 	readonly footerText: string | null
 	readonly localMasterManagement: boolean | null
+	readonly localName: string | null
+	readonly localFooterText: string | null
 	readonly updatedAt: number
 }
 
@@ -122,22 +128,30 @@ export class SchoolNameService {
 		private readonly config: GezyLoginConfig | null,
 		fetchFn: FetchFn = fetch,
 	) {
-		this.client = config === null ? null : new DirectoryClient(config, fetchFn)
+		// Mode mandiri: tidak ada pusat yang dihubungi.
+		this.client =
+			config === null || !config.integrated
+				? null
+				: new DirectoryClient(config, fetchFn)
 	}
 
 	private async readCache(): Promise<SchoolCache | null> {
 		try {
 			const [rows] = await this.pool.query<SettingRow[]>(
-				'SELECT setting_key, setting_value, updated_at FROM app_settings WHERE setting_key IN (?, ?, ?)',
+				'SELECT setting_key, setting_value, updated_at FROM app_settings WHERE setting_key IN (?, ?, ?, ?, ?)',
 				[
 					SCHOOL_NAME_SETTING_KEY,
 					SCHOOL_FOOTER_SETTING_KEY,
 					LOCAL_MASTER_MANAGEMENT_SETTING_KEY,
+					LOCAL_SCHOOL_NAME_SETTING_KEY,
+					LOCAL_FOOTER_SETTING_KEY,
 				],
 			)
 			let name: string | null = null
 			let footerText: string | null = null
 			let localMasterManagement: boolean | null = null
+			let localName: string | null = null
+			let localFooterText: string | null = null
 			let updatedAt = Number.POSITIVE_INFINITY
 			for (const row of rows) {
 				const at = new Date(row.updated_at).getTime()
@@ -162,12 +176,18 @@ export class SchoolNameService {
 					if (localMasterManagement !== null && Number.isFinite(at)) {
 						updatedAt = Math.min(updatedAt, at)
 					}
+				} else if (row.setting_key === LOCAL_SCHOOL_NAME_SETTING_KEY) {
+					localName = cleanName(row.setting_value)
+				} else if (row.setting_key === LOCAL_FOOTER_SETTING_KEY) {
+					localFooterText = cleanText(row.setting_value, 300)
 				}
 			}
 			if (
 				name === null &&
 				footerText === null &&
-				localMasterManagement === null
+				localMasterManagement === null &&
+				localName === null &&
+				localFooterText === null
 			) {
 				return null
 			}
@@ -175,6 +195,8 @@ export class SchoolNameService {
 				name,
 				footerText,
 				localMasterManagement,
+				localName,
+				localFooterText,
 				updatedAt: Number.isFinite(updatedAt) ? updatedAt : 0,
 			}
 		} catch (error) {
@@ -230,12 +252,36 @@ export class SchoolNameService {
 			}
 		}
 		return {
-			name: cache.name ?? DEFAULT_SCHOOL_NAME,
-			footerText: cache.footerText ?? DEFAULT_FOOTER_TEXT,
+			// Pusat menang; identitas lokal hanya mengisi kekosongan
+			// (mode mandiri / pusat belum pernah terbaca).
+			name: cache.name ?? cache.localName ?? DEFAULT_SCHOOL_NAME,
+			footerText:
+				cache.footerText ?? cache.localFooterText ?? DEFAULT_FOOTER_TEXT,
 			// Hanya false tegas dari pusat yang berarti Baca-saja.
 			localMasterManagement: cache.localMasterManagement !== false,
 			source: 'cache',
 		}
+	}
+
+	/** Simpan identitas sekolah lokal (mode mandiri, admin). */
+	async storeLocalProfile(profile: {
+		name?: string | null
+		footerText?: string | null
+	}): Promise<void> {
+		const entries: [string, string][] = []
+		const name = cleanName(profile.name)
+		const footerText = cleanText(profile.footerText, 300)
+		if (name !== null) entries.push([LOCAL_SCHOOL_NAME_SETTING_KEY, name])
+		if (footerText !== null) {
+			entries.push([LOCAL_FOOTER_SETTING_KEY, footerText])
+		}
+		if (entries.length === 0) return
+		await this.pool.query(
+			`INSERT INTO app_settings (setting_key, setting_value)
+			 VALUES ${entries.map(() => '(?, ?)').join(', ')}
+			 ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)`,
+			entries.flat(),
+		)
 	}
 
 	/**
@@ -286,9 +332,16 @@ export class SchoolNameService {
 			const profile = await this.refreshWithToken(token, true)
 			if (profile !== null) {
 				return {
-					name: profile.name ?? cache?.name ?? DEFAULT_SCHOOL_NAME,
+					name:
+						profile.name ??
+						cache?.name ??
+						cache?.localName ??
+						DEFAULT_SCHOOL_NAME,
 					footerText:
-						profile.footerText ?? cache?.footerText ?? DEFAULT_FOOTER_TEXT,
+						profile.footerText ??
+						cache?.footerText ??
+						cache?.localFooterText ??
+						DEFAULT_FOOTER_TEXT,
 					localMasterManagement:
 						(profile.localMasterManagement ?? cache?.localMasterManagement) !==
 						false,

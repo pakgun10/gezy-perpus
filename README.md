@@ -10,6 +10,43 @@ Peran: `admin`, `petugas`, `guru`, `murid`.
 Rencana lengkap: `docs/RENCANA.md` (disetujui owner 2026-12-13).
 Deploy: `docs/DEPLOY.md`. Pilot: `docs/PILOT.md`. Operasional: `docs/OPS.md`.
 
+## Status 0.7.0 — paket mandiri (tanpa GezyLogin)
+
+Gezy-Perpus kini bisa dipakai sekolah tanpa GezyLogin. Mode
+mandiri aktif bila `GEZYLOGIN_ISSUER=` dikosongkan eksplisit di
+`.env` (atau `GEZYLOGIN_ENABLED=false`); env yang tidak ditulis
+tetap mode terintegrasi seperti semula. Di mode mandiri tombol
+SSO, menu Sinkronisasi, dan pengalih aplikasi disembunyikan;
+yang jalan:
+
+- Login lokal username + kata sandi (hash argon2id, tombol
+  mata). Instalasi baru tanpa pengguna mendapat admin awal
+  `admin` / `admin123` yang wajib ganti sandi saat login
+  pertama. Ganti sandi mandiri tersedia.
+- CRUD anggota lokal (admin): tambah, ubah, aktif/nonaktif,
+  reset sandi, hapus hanya bila belum punya riwayat sirkulasi
+  (selain itu ditolak beralasan, diarahkan nonaktifkan).
+  Sandi awal anggota baru = isian admin atau username-nya,
+  selalu wajib diganti.
+- CRUD kelas lokal (admin): tambah, ubah, hapus hanya bila
+  kosong; kelas hasil sinkronisasi pusat tidak diubah lokal.
+- Impor CSV anggota: unggah berkas cara utama, tempel teks
+  pilihan kedua, templat bisa diunduh. Header persis
+  `username,nama,peran,kelas,phone,email,password` (koma,
+  NIS/NIP sebagai teks supaya nol depan tidak hilang). Upsert
+  per username, kolom kosong mempertahankan nilai lama, kelas
+  yang belum ada dibuatkan dan dilaporkan, Baris Gagal
+  ditampilkan beralasan per baris.
+- Identitas sekolah lokal di Pengaturan (nama + footer),
+  dipakai bila nama pusat belum pernah terbaca; tidak pernah
+  menimpa nama pusat.
+
+Di mode terintegrasi CRUD/impor ini tetap tersedia selama
+saklar kelola lokal GezyLogin Aktif, dan terkunci 403 saat
+Baca-saja (reset sandi + aktif/nonaktif tetap boleh).
+Migrasi `006_standalone.sql` aditif: kolom `password_hash` +
+`must_change_password`, `idp_subject` menjadi NULLable.
+
 ## Status 0.6.0 — saklar kelola lokal baca-saja GezyLogin
 
 Saklar "Kelola pengguna & kelas lokal" per aplikasi di Panel
