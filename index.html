@@ -141,7 +141,7 @@ main{padding:22px 16px 96px}
   </main>
   <footer class="footer">
     <div id="footer-text">© 2026 GezyTech App · Dikembangkan oleh PakGun</div>
-    <div>Versi 0.9.2</div>
+    <div>Versi 0.9.3</div>
   </footer>
 </div>
 <nav class="bottom-nav" id="bottom-nav" aria-label="Navigasi bawah"></nav>
@@ -1169,7 +1169,8 @@ async function renderAnggota() {
   const locked = school?.localMasterManagement === false
   const isAdmin = me?.role === 'admin'
   content.innerHTML = `
-    <div id="m-saklar">${locked ? `<section class="panel"><p>Kelola pengguna &amp; kelas lokal sedang <strong>baca-saja</strong>: daftar anggota di bawah hanya untuk dilihat. Data master dikelola di Panel Admin GezyLogin lalu disinkronkan ke sini. Saklarnya diubah superadmin di Panel Admin GezyLogin &gt; Klien Aplikasi. Menetapkan/melepas petugas, reset sandi, dan aktif/nonaktif tetap boleh.</p></section>` : ''}</div>
+    <div id="m-saklar">${locked ? `<section class="panel"><p>Kelola pengguna &amp; kelas lokal sedang <strong>baca-saja</strong>: daftar anggota di bawah hanya untuk dilihat. Data master dikelola di Panel Admin GezyLogin lalu disinkronkan ke sini. Saklarnya diubah superadmin di Panel Admin GezyLogin &gt; Klien Aplikasi. Menetapkan/melepas petugas, reset sandi, aktif/nonaktif, dan lepas tautan SSO tetap boleh.</p></section>` : ''}</div>
+    ${isAdmin ? '<section class="panel" id="m-lepas-log"></section>' : ''}
     ${isAdmin && !locked ? `<section class="panel" id="m-crud"></section>
     <section class="panel" id="m-import"></section>
     <section class="panel" id="m-classes"></section>` : ''}
@@ -1216,6 +1217,7 @@ async function renderAnggota() {
     renderMemberImport()
     renderClassPanel()
   }
+  if (isAdmin) renderLepasTautanLog()
   loadMembers()
 }
 function classOptions(selectedId) {
@@ -1359,6 +1361,43 @@ function renderClassPanel(editing = null) {
     } catch (err) { fail(err) }
   })
 }
+async function renderLepasTautanLog() {
+  const box = document.getElementById('m-lepas-log')
+  if (!box) return
+  try {
+    const { entries } = await api('/api/v1/admin/lepas-tautan-log')
+    const rows = (entries ?? []).map((e) => `<li>${esc(fmtDateTime(e.at))} — <strong>${esc(e.fullName)}</strong> (${esc(e.username ?? '—')}, akun pusat #${esc(e.centralUserId ?? e.idpSubject ?? '—')}) dilepas tautannya oleh ${esc(e.actorName)} (${esc(e.actorUsername ?? '—')})</li>`).join('')
+    box.innerHTML = `<h2>Log lepas tautan SSO</h2>
+      <p class="muted">Untuk membetulkan Baris Gagal sinkronisasi "sudah tertaut ke akun GezyLogin lain": lepas tautan baris lokal yang salah di daftar anggota di bawah (tombol Lepas tautan, tetap boleh saat baca-saja), lalu jalankan Terapkan Sinkronisasi di Pengaturan sebelum yang bersangkutan login SSO lagi.</p>
+      ${rows ? `<ul class="plain">${rows}</ul>` : '<p class="muted">Belum ada tautan yang dilepas.</p>'}`
+  } catch (e) {
+    box.innerHTML = `<h2>Log lepas tautan SSO</h2><p class="err">${esc(e.message)}</p>`
+  }
+}
+async function lepasTautanAnggota(btn, m) {
+  // Konfirmasi dua langkah: klik pertama mempersenjatai tombol
+  // (tetap bisa diklik), klik kedua benar-benar melepas tautan.
+  if (btn.dataset.siap !== '1') {
+    btn.dataset.siap = '1'
+    btn.textContent = `Yakin lepas tautan ${m.fullName}? Klik lagi`
+    setTimeout(() => { if (btn.isConnected) { btn.dataset.siap = ''; btn.textContent = 'Lepas tautan' } }, 8000)
+    return
+  }
+  btn.disabled = true
+  try {
+    const r = await api(`/api/v1/admin/members/${m.id}/lepas-tautan`, { method: 'POST' })
+    await loadMembers()
+    renderLepasTautanLog()
+    const ok = document.getElementById('m-ok')
+    if (ok) ok.textContent = r.pesan
+  } catch (e) {
+    btn.disabled = false
+    btn.dataset.siap = ''
+    btn.textContent = 'Lepas tautan'
+    const err = document.getElementById('m-error')
+    if (err) err.textContent = e.message
+  }
+}
 async function loadMembers() {
   const box = document.getElementById('m-result')
   if (!box) return
@@ -1390,8 +1429,16 @@ async function loadMembers() {
         action += m.status === 'active'
           ? ` <button class="btn btn-secondary btn-small" data-status-member="${m.id}:deactivated">Nonaktifkan</button>`
           : ` <button class="btn btn-secondary btn-small" data-status-member="${m.id}:active">Aktifkan</button>`
+        if (m.central) {
+          action += ` <button class="btn btn-secondary btn-small" data-lepas-tautan="${m.id}">Lepas tautan</button>`
+        }
       }
-      return `<tr><td><strong>${esc(m.fullName)}</strong><br><span class="muted small">${esc(m.username ?? '—')}</span></td>
+      const tautan = me.role === 'admin'
+        ? (m.central
+          ? `<br><span class="badge badge-muted">tertaut pusat (akun pusat #${esc(m.centralUserId ?? m.centralSubject ?? '—')})</span>`
+          : '<br><span class="muted small">lokal</span>')
+        : ''
+      return `<tr><td><strong>${esc(m.fullName)}</strong><br><span class="muted small">${esc(m.username ?? '—')}</span>${tautan}</td>
         <td>${esc(m.role)}${m.roleOverride ? ' <span class="badge badge-muted">lokal</span>' : ''}</td>
         <td>${esc(m.className ?? '—')}</td>
         <td>${esc(m.phone ?? '—')}</td>
@@ -1408,7 +1455,7 @@ async function loadMembers() {
         <span class="muted">Halaman ${d.page} dari ${d.totalPages} · ${d.total} anggota</span>
         <button class="btn btn-secondary btn-small" id="m-next" ${d.page >= d.totalPages ? 'disabled' : ''}>Berikutnya →</button>
       </div>
-      <p class="err" id="m-error"></p>`
+      <p class="ok" id="m-ok"></p><p class="err" id="m-error"></p>`
     document.getElementById('m-prev')?.addEventListener('click', () => { memberState.page--; loadMembers() })
     document.getElementById('m-next')?.addEventListener('click', () => { memberState.page++; loadMembers() })
     box.querySelectorAll('[data-card]').forEach((b) => b.addEventListener('click', () => {
@@ -1449,6 +1496,10 @@ async function loadMembers() {
         })
         loadMembers()
       } catch (e) { memberError(e) }
+    }))
+    box.querySelectorAll('[data-lepas-tautan]').forEach((b) => b.addEventListener('click', () => {
+      const m = lastMembers.find((x) => x.id === Number(b.dataset.lepasTautan))
+      if (m) lepasTautanAnggota(b, m)
     }))
     box.querySelectorAll('[data-petugas]').forEach((b) => b.addEventListener('click', async () => {
       const [id, val] = b.dataset.petugas.split(':')

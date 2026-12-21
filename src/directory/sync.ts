@@ -388,6 +388,55 @@ function identityValue(profile: DirectoryProfile, type: string): string | null {
 }
 
 /**
+ * Pesan Baris Gagal bentrok tautan (0.9.3, pola GezyDafnil
+ * 1.1.4): sebutkan baris lokal persisnya (username lokal, nama
+ * lokal, akun pusat pemegang tautan) dan jalur pencocokannya,
+ * supaya admin tahu baris mana yang dilepas tautannya di
+ * halaman Anggota. Pesan lama tidak menyebut baris lokal mana
+ * pun sehingga bentroknya tidak bisa dibetulkan.
+ */
+export function pesanBentrokTautan(
+	profile: { name: string; username: string },
+	row: {
+		fullName: string
+		username: string | null
+		role: string
+		centralUserId: number | null
+		idpSubject?: string
+	},
+	jalur: string,
+): string {
+	const usernameLokal = row.username ?? '(tanpa username)'
+	const akunPusat =
+		row.centralUserId !== null
+			? `akun pusat #${row.centralUserId}`
+			: `sub pusat ${row.idpSubject ?? '—'}`
+	return (
+		`Pengguna pusat ${profile.name} (username ${profile.username}) bentrok dengan ` +
+		`baris lokal username "${usernameLokal}" (${row.fullName}, peran ${row.role}) yang sudah tertaut ke akun ` +
+		`GezyLogin lain (${akunPusat}), cocok lewat ${jalur}. ` +
+		`Tidak diubah — lepas tautan baris lokal "${usernameLokal}" di Anggota ` +
+		`(tombol Lepas tautan), lalu sinkronkan lagi.`
+	)
+}
+
+/** Jalur pencocokan username/NIS pusat ke baris lokal, untuk pesan bentrok. */
+function jalurCocokUsername(profile: DirectoryProfile, row: LocalUser): string {
+	if (row.username !== null && row.username === profile.username) {
+		return `username pusat ${profile.username}`
+	}
+	const nis = identityValue(profile, 'NIS')
+	if (
+		nis !== null &&
+		row.username !== null &&
+		nisMatchKeys(nis).includes(row.username)
+	) {
+		return `NIS pusat ${nis}`
+	}
+	return `username/NIS pusat ${profile.username} (varian nol depan)`
+}
+
+/**
  * Upsert satu pengguna dari profil pusat ke dalam rencana.
  * Pencocokan: central_user_id -> idp_subject -> username (termasuk
  * varian NIS nol-depan). Cocok hanya lewat username tetapi peran
@@ -424,11 +473,38 @@ function planUpsertUser(
 			(u) =>
 				u.centralUserId === null && u.username !== null && keys.has(u.username),
 		)
-		if (candidates.length > 1) {
+		// Baris lokal cocok username/NIS tetapi sudah tertaut akun
+		// pusat lain (0.9.3): Baris Gagal bentrok yang menyebut
+		// baris persisnya. Tanpa ini rencana membuat baris baru
+		// ber-username sama dan tabrakan unik baru ketahuan saat
+		// Terapkan menulis.
+		const linkedConflicts = ctx.users.filter(
+			(u) =>
+				u.centralUserId !== null &&
+				u.centralUserId !== centralId &&
+				u.username !== null &&
+				keys.has(u.username),
+		)
+		if (candidates.length === 0 && linkedConflicts.length === 1) {
+			const bentrok = linkedConflicts[0] as LocalUser
 			ctx.errors.push({
 				entitas: grup,
 				kunci: profile.username,
-				pesan: `Ada ${candidates.length} pengguna lokal yang mungkin sama dengan ${profile.name} (${profile.username}). Tidak ditebak — bersihkan data gandanya, lalu sinkronkan lagi.`,
+				pesan: pesanBentrokTautan(
+					profile,
+					bentrok,
+					jalurCocokUsername(profile, bentrok),
+				),
+			})
+			bump(ctx.counts, grup, 'gagal')
+			return null
+		}
+		if (candidates.length + linkedConflicts.length > 1) {
+			const semua = [...candidates, ...linkedConflicts]
+			ctx.errors.push({
+				entitas: grup,
+				kunci: profile.username,
+				pesan: `Ada ${semua.length} pengguna lokal yang mungkin sama dengan ${profile.name} (${profile.username}): ${semua.map((u) => `"${u.username}" (${u.fullName}, peran ${u.role}, ${u.centralUserId !== null ? `tertaut akun pusat #${u.centralUserId}` : 'belum tertaut pusat'})`).join('; ')}. Tidak ditebak — bersihkan data gandanya (lepas tautan baris yang salah tertaut di Anggota), lalu sinkronkan lagi.`,
 			})
 			bump(ctx.counts, grup, 'gagal')
 			return null
@@ -446,21 +522,31 @@ function planUpsertUser(
 		ctx.errors.push({
 			entitas: grup,
 			kunci: profile.username,
-			pesan: `Username ${profile.username} di Gezy-Perpus berperan ${row.role}, sedangkan di pusat berperan ${profile.roles.join(', ') || '—'}. Tidak diambil alih — betulkan peran di salah satu sisi.`,
+			pesan: `Pengguna pusat ${profile.name} (username ${profile.username}, peran pusat ${profile.roles.join(', ') || '—'}) cocok lewat ${jalurCocokUsername(profile, row)} dengan baris lokal username "${row.username}" (${row.fullName}) yang berperan ${row.role} dan belum tertaut pusat. Tidak diambil alih — betulkan peran baris lokal "${row.username}" atau peran pusatnya, lalu sinkronkan lagi.`,
 		})
 		bump(ctx.counts, grup, 'gagal')
 		return null
 	}
 	if (
 		row !== null &&
+		row.idpSubject !== '' &&
 		!row.idpSubject.startsWith('local:') &&
 		row.idpSubject !== sub &&
-		row.centralUserId !== null
+		// Akun pusat yang sama (central_user_id cocok) bukan
+		// bentrok: sub-nya diperbarui rencana seperti biasa.
+		!(centralId !== null && row.centralUserId === centralId) &&
+		(row.centralUserId !== null || matchedByUsername)
 	) {
 		ctx.errors.push({
 			entitas: grup,
 			kunci: profile.username,
-			pesan: `Pengguna lokal ${row.fullName} sudah tertaut ke akun GezyLogin lain. Tidak diubah — betulkan tautannya dulu.`,
+			pesan: pesanBentrokTautan(
+				profile,
+				row,
+				matchedByUsername
+					? jalurCocokUsername(profile, row)
+					: `akun pusat #${row.centralUserId}`,
+			),
 		})
 		bump(ctx.counts, grup, 'gagal')
 		return null
@@ -533,7 +619,7 @@ function planUpsertUser(
 			ctx.errors.push({
 				entitas: grup,
 				kunci: profile.username,
-				pesan: `Username pusat ${profile.username} sudah dipakai pengguna Gezy-Perpus lain (${pemilik.fullName}). Username lokal dipertahankan ${row.username}.`,
+				pesan: `Username pusat ${profile.username} (${profile.name}) sudah dipakai baris lokal lain username "${pemilik.username}" (${pemilik.fullName}, peran ${pemilik.role}${pemilik.centralUserId !== null ? `, tertaut akun pusat #${pemilik.centralUserId}` : ', belum tertaut pusat'}). Username baris lokal "${row.username}" (${row.fullName}) dipertahankan; betulkan baris "${pemilik.username}" (lepas tautannya di Anggota bila salah tertaut), lalu sinkronkan lagi.`,
 			})
 			bump(ctx.counts, grup, 'gagal')
 		} else {
@@ -945,7 +1031,10 @@ export function planSync(
 		'Pengguna',
 		ctx.users
 			.filter((u) => u.id > 0 && !ctx.matchedUserIds.has(u.id))
-			.map((u) => `${u.fullName} (${u.username ?? u.idpSubject} · ${u.role})`),
+			.map(
+				(u) =>
+					`${u.fullName} (${u.username ?? (u.idpSubject || u.id)} · ${u.role})`,
+			),
 	)
 	lokalSaja(
 		'Kelas',
@@ -1188,7 +1277,10 @@ export async function loadSnapshot(pool: DbPool): Promise<LocalSnapshot> {
 	return {
 		users: users.map((u) => ({
 			id: u.id as number,
-			idpSubject: String(u.idp_subject),
+			idpSubject:
+				u.idp_subject === null || u.idp_subject === undefined
+					? ''
+					: String(u.idp_subject),
 			centralUserId: num(u.central_user_id),
 			fullName: String(u.full_name),
 			username: str(u.username),

@@ -5,9 +5,9 @@
  * Saklar kelola lokal baca-saja GezyLogin (0.6.0) mengunci CRUD
  * anggota/kelas + impor saat false: form disembunyikan UI dan
  * mutasi ditolak 403 LOCAL_MASTER_READ_ONLY di server. Reset
- * sandi dan aktif/nonaktif anggota adalah tuas darurat, tetap
- * boleh. Belum pernah tahu dari pusat = Aktif, jadi mode
- * mandiri selalu bisa mengelola.
+ * sandi, aktif/nonaktif anggota, dan lepas tautan SSO (0.9.3)
+ * adalah tuas darurat, tetap boleh. Belum pernah tahu dari
+ * pusat = Aktif, jadi mode mandiri selalu bisa mengelola.
  *
  * GET /api/v1/mode tidak butuh sesi: UI memakainya sebelum login
  * untuk menyembunyikan tombol SSO/pengalih aplikasi di mode
@@ -24,6 +24,7 @@ import type { SessionService } from '../auth/sessions.js'
 import { cancelReservationsOfDeactivatedMembers } from '../circulation/service.js'
 import type { GezyLoginConfig } from '../config.js'
 import type { DbPool } from '../db/pool.js'
+import { lepasTautanSso, listLepasTautanLog } from '../local/lepas-tautan.js'
 import {
 	createLocalClass,
 	createLocalMember,
@@ -209,6 +210,27 @@ export function createLocalApp(pool: DbPool, deps: LocalDeps) {
 					)
 				},
 			)
+			.post(
+				'/api/v1/admin/members/:id/lepas-tautan',
+				async ({ request, params }) => {
+					const principal = await requireAdmin(request)
+					// Tuas darurat (0.9.3): tidak dikunci saklar
+					// baca-saja, membetulkan Baris Gagal bentrok tautan.
+					return lepasTautanSso(
+						pool,
+						{
+							id: principal.id,
+							fullName: principal.fullName,
+							username: principal.username,
+						},
+						idParam(params.id),
+					)
+				},
+			)
+			.get('/api/v1/admin/lepas-tautan-log', async ({ request }) => {
+				await requireAdmin(request)
+				return { entries: await listLepasTautanLog(pool) }
+			})
 			.delete('/api/v1/admin/members/:id', async ({ request, params }) => {
 				const principal = await requireAdmin(request)
 				await requireLocalMasterActive()

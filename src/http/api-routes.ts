@@ -68,6 +68,7 @@ interface MemberRow extends RowDataPacket {
 	role_override: number
 	status: string
 	central_user_id: number | null
+	idp_subject: string | null
 	has_local_password: number
 	class_id: number | null
 	class_name: string | null
@@ -300,7 +301,7 @@ export function createApiApp(pool: DbPool, deps: ApiDeps) {
 			const [rows] = await pool.query<MemberRow[]>(
 				`SELECT u.id, u.full_name, u.username, u.phone, u.email, u.role,
 				        u.central_role, u.role_override, u.status,
-				        u.central_user_id,
+				        u.central_user_id, u.idp_subject,
 				        (u.password_hash IS NOT NULL) AS has_local_password,
 				        e.class_id, c.name AS class_name
 				 ${fromSql} ${whereSql}
@@ -319,7 +320,14 @@ export function createApiApp(pool: DbPool, deps: ApiDeps) {
 					centralRole: r.central_role,
 					roleOverride: Number(r.role_override) === 1,
 					status: r.status,
-					central: r.central_user_id !== null,
+					central:
+						r.central_user_id !== null ||
+						(r.idp_subject !== null && r.idp_subject !== ''),
+					// Akun pusat persisnya hanya untuk admin (alat
+					// Lepas tautan 0.9.3); guru/petugas cukup tahu
+					// tertaut atau tidak.
+					centralUserId: principal.role === 'admin' ? r.central_user_id : null,
+					centralSubject: principal.role === 'admin' ? r.idp_subject : null,
 					hasLocalPassword: Number(r.has_local_password) === 1,
 					classId: r.class_id,
 					className: r.class_name,

@@ -10,6 +10,20 @@ Peran: `admin`, `petugas`, `guru`, `murid`.
 Rencana lengkap: `docs/RENCANA.md` (disetujui owner 2026-12-13).
 Deploy: `docs/DEPLOY.md`. Pilot: `docs/PILOT.md`. Operasional: `docs/OPS.md`.
 
+## Status 0.9.3 — lepas tautan SSO
+
+Admin bisa melepas tautan GezyLogin anggota lokal dari halaman
+Anggota (badge akun pusat + tombol Lepas tautan konfirmasi dua
+langkah, tetap boleh saat master baca-saja) untuk membetulkan
+Baris Gagal sinkronisasi bentrok tautan; endpoint admin-only
+melepas central_user_id + idp_subject + central_role, mencabut
+sesi, dan mencatat log audit di app_settings (tampil di halaman
+Anggota). Pesan Baris Gagal bentrok menyebut baris lokal
+persisnya (username lokal, nama, akun pusat pemegang tautan,
+jalur pencocokan username/NIS). Sesudah dilepas, jalankan
+Terapkan Sinkronisasi sebelum yang bersangkutan login SSO
+lagi. Tanpa migrasi.
+
 ## Status 0.9.1 — favicon keluarga GezyTech
 
 Favicon SVG sekeluarga GezyTech (kotak membulat cokelat `#92400e`,
