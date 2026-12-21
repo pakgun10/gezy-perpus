@@ -42,7 +42,22 @@ describe('server fondasi', () => {
 		const html = await res.text()
 		expect(html).toContain('Gezy-Perpus')
 		expect(html).toContain('/auth/sso/start')
-		expect(html).toContain('Versi 0.9.0')
+		expect(html).toContain('Versi 0.9.1')
+		expect(html).toContain(
+			'<link rel="icon" type="image/svg+xml" href="/favicon.svg">',
+		)
+	})
+
+	test('GET /favicon.svg menyajikan favicon keluarga GezyTech', async () => {
+		const app = createApp(fakePool(), undefined, {
+			staticDir: join(import.meta.dir, '..'),
+		})
+		const res = await app.handle(new Request('http://localhost/favicon.svg'))
+		expect(res.status).toBe(200)
+		expect(res.headers.get('content-type')).toContain('image/svg+xml')
+		const svg = await res.text()
+		expect(svg).toContain('viewBox="0 0 24 24"')
+		expect(svg).toContain('fill="#92400e"')
 	})
 
 	test('rute tak dikenal memakai envelope galat', async () => {

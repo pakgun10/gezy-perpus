@@ -10,6 +10,13 @@ Peran: `admin`, `petugas`, `guru`, `murid`.
 Rencana lengkap: `docs/RENCANA.md` (disetujui owner 2026-12-13).
 Deploy: `docs/DEPLOY.md`. Pilot: `docs/PILOT.md`. Operasional: `docs/OPS.md`.
 
+## Status 0.9.1 — favicon keluarga GezyTech
+
+Favicon SVG sekeluarga GezyTech (kotak membulat cokelat `#92400e`,
+simbol deretan buku di rak) di `favicon.svg` akar repo, disajikan
+rute `GET /favicon.svg` dan dirujuk `<link rel="icon">` di
+`index.html`. Tanpa migrasi.
+
 ## Status 0.9.0 — tutup enrolmen term lama + term mandiri otomatis
 
 Perbaikan sebelum semester Genap (audit ganti periode nomor 4).

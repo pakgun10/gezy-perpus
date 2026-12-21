@@ -8,7 +8,7 @@ import type { createAuthApp } from './http/auth-routes.js'
 import { AppError } from './http/errors.js'
 
 export const SERVICE_NAME = 'gezy-perpus'
-export const SERVICE_VERSION = '0.9.0'
+export const SERVICE_VERSION = '0.9.1'
 export const MAX_REQUEST_BODY_BYTES = 1024 * 1024
 
 export interface CreateAppOptions {
@@ -24,10 +24,15 @@ export function createApp(
 	options: CreateAppOptions = {},
 ) {
 	let staticHtml: string | null = null
+	let faviconSvg: string | null = null
 	if (options.staticDir !== undefined) {
 		const candidate = join(options.staticDir, 'index.html')
 		if (existsSync(candidate)) {
 			staticHtml = readFileSync(candidate, 'utf8')
+		}
+		const faviconCandidate = join(options.staticDir, 'favicon.svg')
+		if (existsSync(faviconCandidate)) {
+			faviconSvg = readFileSync(faviconCandidate, 'utf8')
 		}
 	}
 
@@ -71,6 +76,18 @@ export function createApp(
 					})
 				: { service: SERVICE_NAME, version: SERVICE_VERSION, status: 'ok' },
 		)
+		.get('/favicon.svg', ({ set }) => {
+			if (faviconSvg === null) {
+				set.status = 404
+				return { error: { code: 'NOT_FOUND', message: 'Route not found' } }
+			}
+			return new Response(faviconSvg, {
+				headers: {
+					'content-type': 'image/svg+xml',
+					'cache-control': 'public, max-age=86400',
+				},
+			})
+		})
 		.get('/health', async ({ set }) => {
 			try {
 				await pool.query('SELECT 1 AS one')
