@@ -35,6 +35,13 @@
  *   baris enrolmen lama tetap tersimpan sebagai riwayat. Sesudah
  *   terapkan, reservasi menunggu/siap anggota nonaktif dibatalkan
  *   (antrean diteruskan ke anggota aktif berikutnya).
+ * - Pengguna pusat nonaktif yang belum ada lokal dilewati +
+ *   dicatat, tidak dibuatkan baris (pola GezyRaport 1.1.3);
+ *   turunan-nya tidak lahir yatim: enrolmen murid tidak dibuat,
+ *   kelas tidak ditunjuk wali guru nonaktif. Yang sudah ada lokal
+ *   ditandai deactivated + sesi dicabut, enrolmen aktifnya
+ *   ditutup moved (tidak dihidupkan lagi oleh enrolmen pusat
+ *   yang masih terbuka), riwayat pinjaman utuh (0.9.4).
  * - Orang tua tidak disinkronkan (tidak ada peran ortu lokal).
  * - Data kerja perpustakaan tidak pernah disentuh sinkronisasi.
  */
@@ -662,6 +669,9 @@ function planUpsertUser(
 	}
 	if (row.status === 'active' && !activeCentre) {
 		ctx.actions.push({ kind: 'deactivate-user', id: row.id })
+		ctx.catatan.push(
+			`${profile.name} (${profile.username}) dinonaktifkan mengikuti status pusat. Riwayat pinjaman tetap tersimpan; sesi login dicabut.`,
+		)
 	}
 	Object.assign(row, updated)
 	bump(ctx.counts, grup, 'diperbarui')
@@ -784,7 +794,13 @@ export function planSync(
 			continue
 		}
 		const row = planUpsertUser(ctx, 'guru', profile, role)
-		if (row !== null) staffLocalBySub.set(sub, row)
+		// Guru nonaktif pusat (baru dilewati / lama dinonaktifkan)
+		// tidak ditunjuk jadi wali kelas: turunan tidak menunjuk
+		// pengguna nonaktif, wali lokal dipertahankan + dicatat
+		// pada langkah kelas (0.9.4).
+		if (row !== null && row.status === 'active') {
+			staffLocalBySub.set(sub, row)
+		}
 	}
 
 	// 3) Kelas (+ wali bila tersinkron).
@@ -808,7 +824,7 @@ export function planSync(
 			c.wali !== null ? staffLocalBySub.get(c.wali.sub) : undefined
 		if (c.wali !== null && waliLocal === undefined) {
 			catatan.push(
-				`Wali kelas ${c.code} (${c.wali.name}) belum tersinkron sebagai guru; wali lokal dipertahankan.`,
+				`Wali kelas ${c.code} (${c.wali.name}) belum tersinkron sebagai guru aktif (belum ada lokal atau nonaktif di pusat); wali lokal dipertahankan.`,
 			)
 		}
 		if (row === null) {
@@ -898,6 +914,30 @@ export function planSync(
 		}
 		const userRow = planUpsertUser(ctx, 'murid', profile, 'murid')
 		if (userRow === null) continue
+		if (profile.status === 'nonaktif') {
+			// Murid lama nonaktif pusat: baris lokal sudah ditandai
+			// deactivated + sesi dicabut di planUpsertUser. Enrolmen
+			// pusat yang masih terbuka TIDAK menghidupkan enrolmen
+			// lokal jadi active lagi — enrolmen aktif lokal ditutup
+			// moved, riwayat pinjaman/kelas tetap tersimpan (0.9.4).
+			for (const enrol of ctx.enrollments) {
+				if (enrol.studentId === userRow.id && enrol.status === 'active') {
+					actions.push({
+						kind: 'update-enrollment',
+						id: enrol.id,
+						classId: enrol.classId,
+						centralId: enrol.centralId ?? 0,
+						status: 'moved',
+					})
+					enrol.status = 'moved'
+					bump(counts, 'enrolmen', 'diperbarui')
+				}
+			}
+			catatan.push(
+				`Enrolmen murid nonaktif ${profile.name} (${profile.username}) tidak dibuat/dihidupkan; enrolmen aktif lokalnya ditutup (moved).`,
+			)
+			continue
+		}
 		let enrol =
 			ctx.enrollments.find((x) => x.centralId === enrollment.id) ??
 			ctx.enrollments.find(

@@ -380,6 +380,152 @@ describe('planSync', () => {
 		)
 	})
 
+	test('pusat nonaktif belum ada lokal dilewati; turunan tidak yatim (0.9.4)', () => {
+		const central = centralBasic()
+		central.staffProfiles = new Map([
+			[
+				'100',
+				profile('100', 'Guru Wali', 'guru1', ['guru'], {
+					status: 'nonaktif',
+				}),
+			],
+		])
+		central.studentProfiles = new Map([
+			[
+				'200',
+				profile('200', 'Murid Satu', '00123', ['murid'], {
+					status: 'nonaktif',
+				}),
+			],
+		])
+		const plan = planSync(emptySnapshot(), central)
+		expect(plan.counts.guru?.dibuat).toBe(0)
+		expect(plan.counts.guru?.dilewati).toBe(1)
+		expect(plan.counts.murid?.dibuat).toBe(0)
+		expect(plan.counts.murid?.dilewati).toBe(1)
+		expect(plan.counts.enrolmen?.dibuat).toBe(0)
+		expect(plan.errors).toEqual([])
+		expect(plan.actions.some((a) => a.kind === 'insert-user')).toBe(false)
+		expect(plan.actions.some((a) => a.kind === 'insert-enrollment')).toBe(false)
+		const kelas = plan.actions.find((a) => a.kind === 'insert-class')
+		expect(kelas?.kind === 'insert-class' && kelas.homeroomTeacherId).toBe(null)
+		expect(plan.catatan.join(' ')).toContain(
+			'Guru Wali (guru1) nonaktif dan belum ada lokal; tidak dibuat.',
+		)
+		expect(plan.catatan.join(' ')).toContain(
+			'Murid Satu (00123) nonaktif dan belum ada lokal; tidak dibuat.',
+		)
+	})
+
+	test('pusat nonaktif sudah ada lokal: dinonaktifkan, enrolmen ditutup, wali tidak ditunjuk (0.9.4)', () => {
+		const central = centralBasic()
+		central.staffProfiles = new Map([
+			[
+				'100',
+				profile('100', 'Guru Wali', 'guru1', ['guru'], {
+					status: 'nonaktif',
+					phone: '0811',
+				}),
+			],
+		])
+		central.studentProfiles = new Map([
+			[
+				'200',
+				profile('200', 'Murid Satu', '00123', ['murid'], {
+					status: 'nonaktif',
+				}),
+			],
+		])
+		const snapshot: LocalSnapshot = {
+			users: [
+				localUser({
+					id: 2,
+					idpSubject: '100',
+					centralUserId: 100,
+					fullName: 'Guru Wali',
+					username: 'guru1',
+					phone: '0811',
+					school: 'SMP Negeri 1 Punggur',
+					role: 'guru',
+					centralRole: 'guru',
+				}),
+				localUser({
+					id: 7,
+					idpSubject: '200',
+					centralUserId: 200,
+					fullName: 'Murid Satu',
+					username: '00123',
+					school: 'SMP Negeri 1 Punggur',
+					role: 'murid',
+					centralRole: 'murid',
+				}),
+			],
+			years: [
+				{
+					id: 1,
+					name: '2026/2027',
+					startsOn: '2026-07-01',
+					endsOn: '2027-06-30',
+				},
+			],
+			terms: [
+				{
+					id: 5,
+					academicYearId: 1,
+					centralId: 3,
+					name: 'Ganjil-2026/2027',
+					startsOn: '2026-07-01',
+					endsOn: '2026-12-31',
+				},
+			],
+			classes: [
+				{
+					id: 10,
+					termId: 5,
+					centralId: 50,
+					name: 'VII-5',
+					gradeLevel: 7,
+					homeroomTeacherId: null,
+				},
+			],
+			enrollments: [
+				{
+					id: 20,
+					studentId: 7,
+					classId: 10,
+					termId: 5,
+					centralId: 900,
+					status: 'active',
+				},
+			],
+		}
+		const plan = planSync(snapshot, central)
+		const deactivated = plan.actions
+			.filter((a) => a.kind === 'deactivate-user')
+			.map((a) => a.id)
+			.sort()
+		expect(deactivated).toEqual([2, 7])
+		// Enrolmen aktif ditutup moved, tidak dihidupkan/dibuat baru.
+		expect(
+			plan.actions.some(
+				(a) =>
+					a.kind === 'update-enrollment' && a.id === 20 && a.status === 'moved',
+			),
+		).toBe(true)
+		expect(plan.actions.some((a) => a.kind === 'insert-enrollment')).toBe(false)
+		expect(plan.counts.enrolmen?.dibuat).toBe(0)
+		// Kelas tidak ditunjuk wali guru nonaktif.
+		expect(
+			plan.actions.some(
+				(a) => a.kind === 'update-class' && a.homeroomTeacherId === 2,
+			),
+		).toBe(false)
+		expect(plan.catatan.join(' ')).toContain(
+			'dinonaktifkan mengikuti status pusat',
+		)
+		expect(plan.catatan.join(' ')).toContain('tidak dibuat/dihidupkan')
+	})
+
 	test('kelas tak terpetakan dan murid kelasnya gagal menjadi Baris Gagal', () => {
 		const central = centralBasic()
 		central.classes = [

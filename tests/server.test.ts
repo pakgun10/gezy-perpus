@@ -42,7 +42,7 @@ describe('server fondasi', () => {
 		const html = await res.text()
 		expect(html).toContain('Gezy-Perpus')
 		expect(html).toContain('/auth/sso/start')
-		expect(html).toContain('Versi 0.9.3')
+		expect(html).toContain('Versi 0.9.4')
 		expect(html).toContain(
 			'<link rel="icon" type="image/svg+xml" href="/favicon.svg">',
 		)
