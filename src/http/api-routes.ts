@@ -144,6 +144,11 @@ export function createApiApp(pool: DbPool, deps: ApiDeps) {
 				`SELECT COUNT(*) AS total FROM classes
 				 WHERE term_id = (SELECT MAX(id) FROM terms)`,
 			)
+			// Nama periode aktif (term terakhir, konvensi MAX(id) di
+			// seluruh aplikasi) untuk label hitungan beranda.
+			const [termRows] = await pool.query<(RowDataPacket & { name: string })[]>(
+				'SELECT name FROM terms ORDER BY id DESC LIMIT 1',
+			)
 			const [enrolRows] = await pool.query<
 				(RowDataPacket & { total: number })[]
 			>(
@@ -205,6 +210,7 @@ export function createApiApp(pool: DbPool, deps: ApiDeps) {
 					available: Number(catalogRows[0]?.available ?? 0),
 				},
 				members,
+				termName: termRows[0]?.name ?? null,
 				classes: Number(classRows[0]?.total ?? 0),
 				activeEnrollments: Number(enrolRows[0]?.total ?? 0),
 				syncConfigured: configured,

@@ -8,7 +8,7 @@ import type { createAuthApp } from './http/auth-routes.js'
 import { AppError } from './http/errors.js'
 
 export const SERVICE_NAME = 'gezy-perpus'
-export const SERVICE_VERSION = '0.9.4'
+export const SERVICE_VERSION = '0.9.5'
 export const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
   <rect x="1" y="1" width="22" height="22" rx="5" fill="#92400e" />
   <path d="M5.4 6.5h3.6V17H5.4Z" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />

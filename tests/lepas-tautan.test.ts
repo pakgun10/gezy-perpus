@@ -270,9 +270,9 @@ describe('endpoint lepas tautan', () => {
 describe('tombol Lepas tautan di Anggota', () => {
 	const html = readFileSync(join(root, 'index.html'), 'utf8')
 
-	test('badge akun pusat + tombol hanya untuk anggota tertaut, versi 0.9.4', () => {
-		expect(SERVICE_VERSION).toBe('0.9.4')
-		expect(html).toContain('Versi 0.9.4')
+	test('badge akun pusat + tombol hanya untuk anggota tertaut, versi 0.9.5', () => {
+		expect(SERVICE_VERSION).toBe('0.9.5')
+		expect(html).toContain('Versi 0.9.5')
 		expect(html).toContain('tertaut pusat (akun pusat #')
 		expect(html).toContain('data-lepas-tautan')
 		expect(html).toContain('Lepas tautan</button>')

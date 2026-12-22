@@ -49,10 +49,12 @@ const USERS: Record<number, FakeUser> = {
 	},
 }
 
-function fakePool(): { pool: DbPool; writes: string[] } {
+function fakePool(): { pool: DbPool; writes: string[]; queries: string[] } {
 	const writes: string[] = []
+	const queries: string[] = []
 	const pool = {
 		query: async (sql: string, params: unknown[] = []) => {
+			queries.push(sql)
 			if (sql.includes('FROM users WHERE id = ?')) {
 				const user = USERS[Number(params[0])]
 				if (user === undefined) return [[]]
@@ -78,6 +80,9 @@ function fakePool(): { pool: DbPool; writes: string[] } {
 			}
 			if (sql.includes('COUNT(*) AS total FROM classes')) {
 				return [[{ total: 3 }]]
+			}
+			if (sql.includes('FROM terms ORDER BY id DESC')) {
+				return [[{ name: 'Ganjil-2026/2027' }]]
 			}
 			if (sql.includes('COUNT(*) AS total FROM enrollments')) {
 				return [[{ total: 10 }]]
@@ -109,7 +114,7 @@ function fakePool(): { pool: DbPool; writes: string[] } {
 			return [{ affectedRows: 1, insertId: 1 }]
 		},
 	} as unknown as DbPool
-	return { pool, writes }
+	return { pool, writes, queries }
 }
 
 const fakeSessions = {
@@ -121,7 +126,7 @@ const fakeSessions = {
 } as unknown as SessionService
 
 function makeApp(secret = '') {
-	const { pool, writes } = fakePool()
+	const { pool, writes, queries } = fakePool()
 	const config = loadGezyLoginConfig({
 		SESSION_KEY,
 		GEZYLOGIN_CLIENT_SECRET: secret,
@@ -134,7 +139,7 @@ function makeApp(secret = '') {
 		config,
 		schoolName,
 	})
-	return { app: createApp(pool, undefined, { apiApp }), writes }
+	return { app: createApp(pool, undefined, { apiApp }), writes, queries }
 }
 
 function req(path: string, userId?: number, init: RequestInit = {}): Request {
@@ -176,9 +181,31 @@ describe('otorisasi /api/v1', () => {
 		const body = (await dashboard.json()) as {
 			members: Record<string, number>
 			classes: number
+			termName: string | null
 		}
 		expect(body.members.murid).toBe(10)
 		expect(body.classes).toBe(3)
+		// Label periode aktif untuk hitungan beranda (0.9.5).
+		expect(body.termName).toBe('Ganjil-2026/2027')
+	})
+
+	test('hitungan beranda hanya aktif periode berjalan (0.9.5)', async () => {
+		const { app, queries } = makeApp()
+		const res = await app.handle(req('/api/v1/dashboard', 1))
+		expect(res.status).toBe(200)
+		const sql = queries.join('\n')
+		// Anggota nonaktif tidak dihitung.
+		expect(sql).toContain("FROM users WHERE status = 'active' GROUP BY role")
+		// Kelas & enrolmen hanya term terakhir (periode aktif),
+		// enrolmen hanya yang masih aktif — baris lama tidak ikut.
+		expect(sql).toContain('FROM classes')
+		expect(sql).toContain('term_id = (SELECT MAX(id) FROM terms)')
+		expect(sql).toContain(
+			"FROM enrollments WHERE status = 'active' AND term_id = (SELECT MAX(id) FROM terms)",
+		)
+		// Sirkulasi hanya pinjaman aktif.
+		expect(sql).toContain('FROM loans')
+		expect(sql).toContain("status = 'aktif'")
 	})
 
 	test('guru dan petugas bisa membaca anggota', async () => {

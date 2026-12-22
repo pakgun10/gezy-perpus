@@ -59,9 +59,13 @@ h1{font-size:28px;margin:0 0 6px}.sub{color:var(--muted);margin:0 0 22px}
 .badge{display:inline-flex;border-radius:20px;padding:4px 8px;font-size:13px;font-weight:700;background:var(--primary-soft);color:var(--primary)}
 .badge-muted{background:var(--canvas);color:var(--muted)}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px}
+/* Kartu ringkasan warna-warni teks tengah (pola GezyAsko 0.2.1):
+   gradasi pekat + teks putih terbaca di tema terang/gelap. */
+.card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;color:#fff;border:0;border-radius:var(--radius);box-shadow:0 4px 14px #0f172a2e;padding:18px 12px}
+.card:nth-child(6n+1){background:linear-gradient(135deg,#2563eb,#1d4ed8)}.card:nth-child(6n+2){background:linear-gradient(135deg,#059669,#047857)}.card:nth-child(6n+3){background:linear-gradient(135deg,#d97706,#b45309)}.card:nth-child(6n+4){background:linear-gradient(135deg,#7c3aed,#6d28d9)}.card:nth-child(6n+5){background:linear-gradient(135deg,#db2777,#be185d)}.card:nth-child(6n+6){background:linear-gradient(135deg,#0891b2,#0e7490)}
+.card .ic{font-size:24px;background:#ffffff38;border-radius:999px;width:48px;height:48px;display:flex;align-items:center;justify-content:center}
 .card .num{font-size:30px;font-weight:800;line-height:1.1}
-.card .lbl{color:var(--muted);font-size:14px}
+.card .lbl{color:#ffffffeb;font-size:14px;font-weight:600}
 .controls{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
 .controls input,.controls select{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;font-size:15px}
 .controls input[type=search]{flex:1;min-width:180px}
@@ -141,7 +145,7 @@ main{padding:22px 16px 96px}
   </main>
   <footer class="footer">
     <div id="footer-text">© 2026 GezyTech App · Dikembangkan oleh PakGun</div>
-    <div>Versi 0.9.4</div>
+    <div>Versi 0.9.5</div>
   </footer>
 </div>
 <nav class="bottom-nav" id="bottom-nav" aria-label="Navigasi bawah"></nav>
@@ -298,24 +302,25 @@ async function renderBeranda() {
       ? `${esc(last.mode)} · ${esc(last.status)} · ${esc(fmtDateTime(last.startedAt))}`
       : 'belum pernah sinkronisasi'
     content.innerHTML = `
+      ${d.termName ? `<p class="muted" style="margin:0 0 12px">Hitungan anggota &amp; kelas: aktif pada periode <strong>${esc(d.termName)}</strong>.</p>` : ''}
       <div class="cards">
-        <div class="card"><div class="num">${d.members.murid}</div><div class="lbl">Murid aktif</div></div>
-        <div class="card"><div class="num">${d.members.guru}</div><div class="lbl">Guru aktif</div></div>
-        <div class="card"><div class="num">${d.members.petugas}</div><div class="lbl">Petugas</div></div>
-        <div class="card"><div class="num">${d.members.admin}</div><div class="lbl">Admin</div></div>
-        <div class="card"><div class="num">${d.classes}</div><div class="lbl">Kelas periode aktif</div></div>
-        <div class="card"><div class="num">${d.activeEnrollments}</div><div class="lbl">Enrolmen aktif</div></div>
+        <div class="card"><div class="ic">👥</div><div class="num">${d.members.murid}</div><div class="lbl">Murid aktif</div></div>
+        <div class="card"><div class="ic">👤</div><div class="num">${d.members.guru}</div><div class="lbl">Guru aktif</div></div>
+        <div class="card"><div class="ic">🧑‍💼</div><div class="num">${d.members.petugas}</div><div class="lbl">Petugas aktif</div></div>
+        <div class="card"><div class="ic">🛡️</div><div class="num">${d.members.admin}</div><div class="lbl">Admin aktif</div></div>
+        <div class="card"><div class="ic">🏫</div><div class="num">${d.classes}</div><div class="lbl">Kelas periode aktif</div></div>
+        <div class="card"><div class="ic">🎒</div><div class="num">${d.activeEnrollments}</div><div class="lbl">Enrolmen aktif</div></div>
       </div>
       <div class="cards">
-        <div class="card"><div class="num">${d.catalog?.titles ?? 0}</div><div class="lbl">Judul buku</div></div>
-        <div class="card"><div class="num">${d.catalog?.copies ?? 0}</div><div class="lbl">Eksemplar</div></div>
-        <div class="card"><div class="num">${d.catalog?.available ?? 0}</div><div class="lbl">Tersedia dipinjam</div></div>
+        <div class="card"><div class="ic">📚</div><div class="num">${d.catalog?.titles ?? 0}</div><div class="lbl">Judul buku</div></div>
+        <div class="card"><div class="ic">📖</div><div class="num">${d.catalog?.copies ?? 0}</div><div class="lbl">Eksemplar</div></div>
+        <div class="card"><div class="ic">✅</div><div class="num">${d.catalog?.available ?? 0}</div><div class="lbl">Tersedia dipinjam</div></div>
       </div>
       <div class="cards">
-        <div class="card"><div class="num">${d.circulation?.active ?? 0}</div><div class="lbl">${d.circulation?.scope === 'saya' ? 'Pinjaman saya aktif' : 'Sedang dipinjam'}</div></div>
-        <div class="card"><div class="num">${d.circulation?.overdue ?? 0}</div><div class="lbl">Terlambat</div></div>
-        <div class="card"><div class="num">${d.circulation?.dueSoon ?? 0}</div><div class="lbl">Jatuh tempo 3 hari</div></div>
-        <div class="card"><div class="num">${d.circulation?.readyReservations ?? 0}</div><div class="lbl">Reservasi siap diambil</div></div>
+        <div class="card"><div class="ic">🔄</div><div class="num">${d.circulation?.active ?? 0}</div><div class="lbl">${d.circulation?.scope === 'saya' ? 'Pinjaman saya aktif' : 'Sedang dipinjam'}</div></div>
+        <div class="card"><div class="ic">⏰</div><div class="num">${d.circulation?.overdue ?? 0}</div><div class="lbl">Terlambat</div></div>
+        <div class="card"><div class="ic">📅</div><div class="num">${d.circulation?.dueSoon ?? 0}</div><div class="lbl">Jatuh tempo 3 hari</div></div>
+        <div class="card"><div class="ic">🔖</div><div class="num">${d.circulation?.readyReservations ?? 0}</div><div class="lbl">Reservasi siap diambil</div></div>
       </div>
       ${mode.integrated ? `<section class="panel"><h2>Sinkronisasi Directory</h2>
         <p>${d.syncConfigured
