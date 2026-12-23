@@ -136,16 +136,30 @@ export function verifyIdTokenClaims(
  * (role_override), bukan hasil pemetaan ini. Bila beberapa peran
  * dikenal hadir, yang tertinggi menang.
  *
- * Pengecualian toleran (0.8.0): "app_admin" dan flag pemantau
- * "kepala_sekolah"/"pengawas" ikut terkirim di klaim tetapi tidak
- * memberi peran lokal sendiri — app_admin berlingkup Gezy-Perpus
- * tiba sebagai "admin" efektif dari pusat (GezyLogin 1.46.0), jadi
- * menolaknya akan menggagalkan login orang yang justru ditempatkan.
+ * Pengecualian toleran (0.8.0): "app_admin" ikut terkirim di klaim
+ * tetapi tidak memberi peran lokal sendiri — app_admin berlingkup
+ * Gezy-Perpus tiba sebagai "admin" efektif dari pusat (GezyLogin
+ * 1.46.0), jadi menolaknya akan menggagalkan login orang yang
+ * justru ditempatkan.
+ *
+ * "kepala_sekolah"/"pengawas" (0.9.6, keputusan Pak Gun 23 Des
+ * 2026): pengawas boleh masuk Gezy-Perpus sebagai guru. Pengawas
+ * di pusat memang berdiri sendiri tanpa peran guru, jadi flag
+ * pemantau ini kini memetakan ke guru — termasuk kepala sekolah
+ * murni tanpa rangkap guru (pola GezyAsko/GezyRaport). Sebelumnya
+ * keduanya hanya ditoleransi sebagai pendamping dan pengawas
+ * murni ditolak "no known role" sesudah SSO pusat berhasil.
  */
+// Peran pusat yang dikenal tetapi tidak memberi peran lokal
+// Gezy-Perpus: ditoleransi sebagai pendamping (guru merangkap TU
+// tetap masuk sebagai guru), berdiri sendiri ditolak berpesan
+// jelas di bawah. Nilai di luar daftar peran pusat tetap menolak
+// seluruh klaim — tidak ditebak.
 const TOLERATED_CENTRAL_FLAGS: ReadonlySet<string> = new Set([
 	'app_admin',
-	'kepala_sekolah',
-	'pengawas',
+	'staff',
+	'tu',
+	'ortu',
 ])
 
 export function mapGezyLoginRoles(roles: readonly string[]): Role {
@@ -158,16 +172,22 @@ export function mapGezyLoginRoles(roles: readonly string[]): Role {
 			role === 'murid'
 		) {
 			known.add(role)
+		} else if (role === 'kepala_sekolah' || role === 'pengawas') {
+			known.add('guru')
 		} else if (TOLERATED_CENTRAL_FLAGS.has(role)) {
 			// Flag pusat: dikenal, tetapi bukan peran lokal.
 		} else {
-			throw new GezyLoginError(`Unknown role in GezyLogin claim: ${role}`)
+			throw new GezyLoginError(
+				`Peran pusat "${role}" tidak dikenal Gezy-Perpus. Hubungi admin bila Anda merasa seharusnya bisa masuk.`,
+			)
 		}
 	}
 	if (known.has('admin') || known.has('superadmin')) return 'admin'
 	if (known.has('guru')) return 'guru'
 	if (known.has('murid')) return 'murid'
-	throw new GezyLoginError('GezyLogin claim has no known role')
+	throw new GezyLoginError(
+		'Akun pusat Anda belum punya peran yang bisa memakai Gezy-Perpus. Hubungi admin bila Anda merasa seharusnya bisa masuk.',
+	)
 }
 
 /**

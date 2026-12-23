@@ -78,12 +78,16 @@ describe('pemeta peran toleran app_admin (0.8.0)', () => {
 	test('app_admin tanpa lingkup tidak memberi peran, guru tetap guru', () => {
 		expect(mapGezyLoginRoles(['guru', 'app_admin'])).toBe('guru')
 	})
-	test('flag kepala_sekolah/pengawas ditoleransi', () => {
+	test('kepala_sekolah/pengawas memetakan ke guru (0.9.6)', () => {
 		expect(mapGezyLoginRoles(['guru', 'kepala_sekolah'])).toBe('guru')
 		expect(mapGezyLoginRoles(['guru', 'pengawas'])).toBe('guru')
+		// Berdiri sendiri pun masuk sebagai guru (keputusan Pak Gun
+		// 23 Des 2026) — sebelumnya ditolak "no known role".
+		expect(mapGezyLoginRoles(['kepala_sekolah'])).toBe('guru')
+		expect(mapGezyLoginRoles(['pengawas'])).toBe('guru')
 	})
 	test('peran tak dikenal tetap menolak', () => {
-		expect(() => mapGezyLoginRoles(['guru', 'ortu'])).toThrow()
+		expect(() => mapGezyLoginRoles(['guru', 'peran-aneh'])).toThrow()
 		expect(() => mapGezyLoginRoles(['app_admin'])).toThrow()
 	})
 	test('effectiveLocalRole: admin pusat menang, pin lokal kembali', () => {
@@ -245,6 +249,24 @@ describe('sinkronisasi naik/turun app_admin (0.8.0)', () => {
 		// App_admin non-mengajar dari /staff dibuatkan baris admin.
 		const insert = plan.actions.find((a) => a.kind === 'insert-user')
 		expect(insert?.kind === 'insert-user' && insert.user.role).toBe('admin')
+	})
+
+	test('pengawas murni tersinkron sebagai guru (0.9.6)', () => {
+		const plan = planSync(
+			snapshotWith([
+				localUser({ id: 1, username: 'adminlokal', role: 'admin' }),
+			]),
+			centralWithStaff([
+				profile('200', 'Pengawas Sekolah', 'pengawas1', ['pengawas']),
+				profile('201', 'Kepala Sekolah', 'kepsek1', ['kepala_sekolah']),
+			]),
+		)
+		const inserts = plan.actions.filter((a) => a.kind === 'insert-user')
+		expect(inserts).toHaveLength(2)
+		expect(
+			inserts.every((a) => a.kind === 'insert-user' && a.user.role === 'guru'),
+		).toBe(true)
+		expect(plan.catatan.join(' ')).not.toContain('tidak disinkronkan')
 	})
 })
 

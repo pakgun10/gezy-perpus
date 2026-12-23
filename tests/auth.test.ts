@@ -3,12 +3,14 @@ import { randomBytes } from 'node:crypto'
 import {
 	buildAuthorizeUrl,
 	createPkcePair,
+	GezyLoginError,
 	mapGezyLoginRoles,
 	pkceChallenge,
 	verifyIdTokenClaims,
 } from '../src/auth/gezylogin.js'
 import { decryptToken, encryptToken } from '../src/auth/sessions.js'
 import { loadGezyLoginConfig } from '../src/config.js'
+import { humanLoginError, loginErrorPage } from '../src/http/auth-routes.js'
 
 const config = loadGezyLoginConfig({
 	SESSION_KEY: randomBytes(32).toString('base64'),
@@ -27,10 +29,53 @@ describe('pemetaan peran pusat', () => {
 		expect(mapGezyLoginRoles(['guru', 'admin'])).toBe('admin')
 	})
 
-	test('peran tak dikenal dan kosong ditolak', () => {
-		expect(() => mapGezyLoginRoles(['ortu'])).toThrow('Unknown role')
-		expect(() => mapGezyLoginRoles(['petugas'])).toThrow('Unknown role')
-		expect(() => mapGezyLoginRoles([])).toThrow('no known role')
+	test('pengawas dan kepala sekolah murni masuk sebagai guru (0.9.6)', () => {
+		// Keputusan Pak Gun 23 Des 2026: pengawas boleh masuk
+		// sebagai guru; di pusat ia berdiri sendiri tanpa peran guru.
+		expect(mapGezyLoginRoles(['pengawas'])).toBe('guru')
+		expect(mapGezyLoginRoles(['kepala_sekolah'])).toBe('guru')
+		expect(mapGezyLoginRoles(['guru', 'pengawas'])).toBe('guru')
+		expect(mapGezyLoginRoles(['murid', 'pengawas'])).toBe('guru')
+	})
+
+	test('peran tak dikenal dan kosong ditolak berpesan manusia', () => {
+		expect(() => mapGezyLoginRoles(['petugas'])).toThrow('tidak dikenal')
+		expect(() => mapGezyLoginRoles([])).toThrow('belum punya peran')
+		expect(() => mapGezyLoginRoles(['app_admin'])).toThrow('belum punya peran')
+		// Peran pusat dikenal tanpa peran lokal: ditolak jelas bila
+		// berdiri sendiri, ditoleransi sebagai pendamping guru.
+		expect(() => mapGezyLoginRoles(['tu'])).toThrow('belum punya peran')
+		expect(() => mapGezyLoginRoles(['ortu'])).toThrow('belum punya peran')
+		expect(mapGezyLoginRoles(['guru', 'tu'])).toBe('guru')
+	})
+})
+
+describe('halaman galat login (0.9.6)', () => {
+	test('callback gagal tampil HTML bahasa manusia, bukan JSON mentah', async () => {
+		const res = loginErrorPage(
+			humanLoginError(new GezyLoginError('unreadable id_token')),
+			401,
+			'0.9.6',
+		)
+		expect(res.status).toBe(401)
+		expect(res.headers.get('content-type')).toContain('text/html')
+		const html = await res.text()
+		expect(html).toContain('Login Belum Berhasil')
+		expect(html).toContain('Coba Masuk Lagi')
+		expect(html).toContain('Versi 0.9.6')
+		expect(html).not.toContain('id_token')
+		expect(html).not.toContain('UNAUTHORIZED')
+	})
+
+	test('pesan peran dan nonaktif diteruskan apa adanya', () => {
+		expect(
+			humanLoginError(
+				new GezyLoginError('Peran pusat "tu" tidak dikenal Gezy-Perpus.'),
+			),
+		).toContain('tidak dikenal')
+		expect(
+			humanLoginError(new GezyLoginError('account is deactivated')),
+		).toContain('nonaktif')
 	})
 })
 

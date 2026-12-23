@@ -9,7 +9,7 @@ import { createApiApp } from './http/api-routes.js'
 import { createAuthApp } from './http/auth-routes.js'
 import { startPeriodicJobs } from './jobs/periodic.js'
 import { SCHOOL_NAME_TTL_MS, SchoolNameService } from './school/school-name.js'
-import { startServer } from './server.js'
+import { SERVICE_VERSION, startServer } from './server.js'
 
 const config = loadConfig()
 const gezyloginConfig = loadGezyLoginConfig()
@@ -40,6 +40,7 @@ schoolTimer.unref?.()
 
 const authApp = createAuthApp(pool, gezyloginConfig, client, sessions, {
 	onLogin: () => schoolName.refresh().then(() => undefined),
+	version: SERVICE_VERSION,
 })
 const apiApp = createApiApp(pool, {
 	sessions,

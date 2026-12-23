@@ -24,6 +24,7 @@ import {
 	type GezyLoginClaims,
 	type GezyLoginClient,
 	GezyLoginError,
+	GezyLoginNetworkError,
 	type GezyLoginTokens,
 	randomTokenString,
 	verifyIdTokenClaims,
@@ -37,7 +38,7 @@ import {
 } from '../auth/sessions.js'
 import type { GezyLoginConfig } from '../config.js'
 import type { DbPool } from '../db/pool.js'
-import { UnauthorizedError, ValidationError } from './errors.js'
+import { UnauthorizedError } from './errors.js'
 
 const LOGIN_STATE_TTL_MS = 10 * 60 * 1000
 
@@ -76,6 +77,79 @@ function redirectResponse(url: string, cookies: string[]): Response {
 export interface AuthAppOptions {
 	/** Dipanggil sesudah login SSO berhasil (mis. segarkan nama sekolah pusat). */
 	readonly onLogin?: () => Promise<void>
+	/** Versi aplikasi untuk footer halaman galat login. */
+	readonly version?: string
+}
+
+function escapeHtml(value: string): string {
+	return value
+		.replace(/&/g, '&amp;')
+		.replace(/</g, '&lt;')
+		.replace(/>/g, '&gt;')
+		.replace(/"/g, '&quot;')
+}
+
+/**
+ * Halaman galat login untuk navigasi browser (0.9.6). Callback SSO
+ * dibuka browser, bukan klien API — kegagalannya tidak boleh
+ * tampil sebagai JSON mentah bahasa Inggris (kejadian pengawas
+ * murni ditolak Perpus, 23 Des 2026). Pesan internal token/id_token
+ * tidak ditampilkan; yang tampil sebab yang bisa ditindaklanjuti.
+ */
+export function loginErrorPage(
+	message: string,
+	status: number,
+	version = '',
+): Response {
+	const versionLine =
+		version === '' ? '' : `<div>Versi ${escapeHtml(version)}</div>`
+	return new Response(
+		`<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Login Belum Berhasil — Gezy-Perpus</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;min-height:100vh;display:flex;flex-direction:column;background:#faf7f2;color:#1f2937}
+main{flex:1;display:flex;align-items:center;justify-content:center;padding:1.5rem}
+.card{background:#fff;border:1px solid #e5e0d5;border-radius:1rem;padding:2rem;max-width:26rem;width:100%;text-align:center;box-shadow:0 4px 24px rgba(0,0,0,.06)}
+h1{font-size:1.35rem;margin:0 0 .75rem}
+p{line-height:1.6;margin:0 0 1.5rem}
+a.btn{display:inline-block;background:#92400e;color:#fff;text-decoration:none;padding:.7rem 1.4rem;border-radius:.6rem;font-weight:600}
+a.home{display:block;margin-top:1rem;color:#92400e}
+footer{text-align:center;padding:1rem;font-size:.85rem;color:#6b7280;line-height:1.6}
+</style>
+</head>
+<body>
+<main><div class="card">
+<h1>Login Belum Berhasil</h1>
+<p>${escapeHtml(message)}</p>
+<a class="btn" href="/auth/sso/start">Coba Masuk Lagi</a>
+<a class="home" href="/">Ke halaman utama</a>
+</div></main>
+<footer><div>© 2026 GezyTech App · Dikembangkan oleh PakGun</div>${versionLine}</footer>
+</body>
+</html>`,
+		{ status, headers: { 'content-type': 'text/html; charset=utf-8' } },
+	)
+}
+
+/** Pesan manusia untuk kegagalan SSO; detail internal disembunyikan. */
+export function humanLoginError(error: GezyLoginError): string {
+	if (error instanceof GezyLoginNetworkError) {
+		return 'GezyLogin sedang tidak terjangkau. Coba masuk lagi sebentar lagi.'
+	}
+	if (error.message === 'account is deactivated') {
+		return 'Akun Anda sedang nonaktif di Gezy-Perpus. Hubungi admin perpustakaan untuk mengaktifkannya lagi.'
+	}
+	if (
+		error.message.startsWith('Peran pusat') ||
+		error.message.startsWith('Akun pusat')
+	) {
+		return error.message
+	}
+	return 'GezyLogin menolak permintaan masuk ini. Coba masuk lagi; bila berulang, hubungi admin.'
 }
 
 export function createAuthApp(
@@ -88,8 +162,10 @@ export function createAuthApp(
 	const startLogin = async ({ query }: { query: Record<string, unknown> }) => {
 		if (!config.integrated) {
 			// Mode mandiri: tidak ada GezyLogin yang dituju.
-			throw new ValidationError(
+			return loginErrorPage(
 				'Mode mandiri: masuk memakai username dan kata sandi lokal di halaman utama.',
+				400,
+				options.version,
 			)
 		}
 		const state = randomTokenString()
@@ -119,17 +195,27 @@ export function createAuthApp(
 			.get('/login', startLogin)
 			.get('/callback', async ({ query, request }) => {
 				const { code, state } = query
-				if (typeof code !== 'string' || code === '') {
-					throw new ValidationError('Missing code in login callback')
-				}
-				if (typeof state !== 'string' || state === '') {
-					throw new ValidationError('Missing state in login callback')
+				if (
+					typeof code !== 'string' ||
+					code === '' ||
+					typeof state !== 'string' ||
+					state === ''
+				) {
+					return loginErrorPage(
+						'Tautan masuk tidak lengkap. Silakan masuk lagi dari halaman utama.',
+						400,
+						options.version,
+					)
 				}
 				if (
 					parseCookies(request.headers.get('cookie'))[LOGIN_STATE_COOKIE] !==
 					state
 				) {
-					throw new ValidationError('Login state does not match this browser')
+					return loginErrorPage(
+						'Sesi masuk tidak cocok dengan browser ini, mungkin tautannya dibuka di browser lain. Silakan masuk lagi.',
+						400,
+						options.version,
+					)
 				}
 				const [rows] = await pool.query<LoginStateRow[]>(
 					'SELECT * FROM login_states WHERE state = ?',
@@ -138,10 +224,18 @@ export function createAuthApp(
 				await pool.query('DELETE FROM login_states WHERE state = ?', [state])
 				const loginState = rows[0]
 				if (loginState === undefined) {
-					throw new ValidationError('Unknown or already-used login state')
+					return loginErrorPage(
+						'Tautan masuk sudah dipakai atau tidak dikenal. Silakan masuk lagi.',
+						400,
+						options.version,
+					)
 				}
 				if (loginState.expires_at.getTime() <= Date.now()) {
-					throw new ValidationError('Login state expired — please log in again')
+					return loginErrorPage(
+						'Tautan masuk sudah kedaluwarsa. Silakan masuk lagi.',
+						400,
+						options.version,
+					)
 				}
 
 				let tokens: GezyLoginTokens
@@ -159,7 +253,7 @@ export function createAuthApp(
 					}
 				} catch (error) {
 					if (error instanceof GezyLoginError) {
-						throw new UnauthorizedError(`Login failed: ${error.message}`)
+						return loginErrorPage(humanLoginError(error), 401, options.version)
 					}
 					throw error
 				}
@@ -169,7 +263,7 @@ export function createAuthApp(
 					user = await upsertUserFromClaims(pool, claims)
 				} catch (error) {
 					if (error instanceof GezyLoginError) {
-						throw new UnauthorizedError(`Login failed: ${error.message}`)
+						return loginErrorPage(humanLoginError(error), 401, options.version)
 					}
 					throw error
 				}

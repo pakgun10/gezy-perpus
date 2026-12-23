@@ -103,12 +103,24 @@ export function parseCentralClassCode(
 	}
 }
 
-/** Peran pusat -> peran lokal; null = tidak disinkronkan (ortu dll). */
+/**
+ * Peran pusat -> peran lokal; null = tidak disinkronkan (ortu dll).
+ * kepala_sekolah/pengawas memetakan ke guru (0.9.6, keputusan Pak
+ * Gun 23 Des 2026: pengawas boleh masuk sebagai guru), sama dengan
+ * pemetaan login SSO di auth/gezylogin.ts — jangan sampai yang
+ * bisa login tidak tersinkron, atau sebaliknya.
+ */
 export function centralRoleToLocal(
 	roles: readonly string[],
 ): CentralRole | null {
 	if (roles.includes('admin') || roles.includes('superadmin')) return 'admin'
-	if (roles.includes('guru')) return 'guru'
+	if (
+		roles.includes('guru') ||
+		roles.includes('kepala_sekolah') ||
+		roles.includes('pengawas')
+	) {
+		return 'guru'
+	}
 	if (roles.includes('murid')) return 'murid'
 	return null
 }
@@ -1185,15 +1197,20 @@ export async function fetchCentralData(
 	}
 	// App_admin berlingkup Gezy-Perpus yang tidak mengajar tidak ada
 	// di daftar guru/wali; /staff memasukkannya dengan peran
-	// efektif admin (0.8.0). Hanya baris ber-admin/app_admin yang
-	// digabung — staf lain (tu/kepala_sekolah/dll) tidak ditarik.
-	// Gagal mengambil /staff tidak menggagalkan sinkronisasi.
+	// efektif admin (0.8.0). Pengawas/kepala sekolah murni juga
+	// tidak mengajar dan tidak jadi wali, tetapi sejak 0.9.6 mereka
+	// anggota setara guru, jadi ikut ditarik dari /staff supaya
+	// tersinkron sebelum login pertamanya. Staf lain (tu/staff)
+	// tidak ditarik. Gagal mengambil /staff tidak menggagalkan
+	// sinkronisasi.
 	try {
 		for (const profile of await client.fetchStaff(token)) {
 			if (staffFallback.has(profile.sub)) continue
 			if (
 				profile.roles.includes('admin') ||
-				profile.roles.includes('app_admin')
+				profile.roles.includes('app_admin') ||
+				profile.roles.includes('kepala_sekolah') ||
+				profile.roles.includes('pengawas')
 			) {
 				staffFallback.set(profile.sub, profile)
 			}
