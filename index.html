@@ -6,9 +6,10 @@
 <meta name="theme-color" content="#f6f7fb">
 <title>Gezy-Perpus — Perpustakaan Sekolah</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<script>try{var t=localStorage.getItem('gezyperpus_theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
-:root{color-scheme:light;--canvas:#f6f7fb;--surface:#fff;--ink:#20233d;--muted:#565a73;--line:#e8eaf1;--primary:#6257ce;--primary-deep:#6257ce;--primary-soft:#f0efff;--focus:#8177ee;--danger:#b3261e;--ok:#137333;--radius:16px;--shadow:0 8px 28px #272a4810;font:16px/1.5 system-ui,sans-serif}
-[data-theme="dark"]{color-scheme:dark;--canvas:#13141f;--surface:#1e2030;--ink:#eceef7;--muted:#b6bad2;--line:#33364e;--primary:#9d94f2;--primary-deep:#6a5fe0;--primary-soft:#2b2a4f;--focus:#a49cf5;--danger:#f2b8b5;--ok:#81c995;--shadow:0 8px 28px #00000066}
+:root{color-scheme:light;--canvas:#f6f7fb;--surface:#fff;--ink:#20233d;--muted:#565a73;--line:#e8eaf1;--line-strong:#c9cde0;--surface-elevated:#fff;--primary:#6257ce;--primary-deep:#6257ce;--primary-soft:#f0efff;--focus:#8177ee;--danger:#b3261e;--ok:#137333;--radius:16px;--shadow:0 8px 28px #272a4810;font:16px/1.5 system-ui,sans-serif}
+[data-theme="dark"]{color-scheme:dark;--canvas:#13141f;--surface:#1e2030;--ink:#eceef7;--muted:#b6bad2;--line:#33364e;--line-strong:#454a6b;--surface-elevated:#2a2d42;--primary:#9d94f2;--primary-deep:#6a5fe0;--primary-soft:#2b2a4f;--focus:#a49cf5;--danger:#f2b8b5;--ok:#81c995;--shadow:0 8px 28px #00000066}
 *{box-sizing:border-box}body{margin:0;background:var(--canvas);color:var(--ink)}
 [hidden]{display:none!important}
 button{font:inherit;cursor:pointer}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
@@ -30,9 +31,30 @@ button{font:inherit;cursor:pointer}button:focus-visible,a:focus-visible,input:fo
 .icon-btn{position:relative;display:inline-grid;place-items:center;width:38px;height:38px;border:1px solid var(--line);background:var(--surface);border-radius:10px;color:var(--muted);font-size:18px}
 .apps-panel{position:absolute;top:64px;right:16px;width:min(340px,calc(100vw - 24px));background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);z-index:15;padding:14px}
 .apps-panel h2{font-size:16px;margin:0 0 10px}
-.apps-panel a,.apps-panel .app-current{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;color:var(--ink);text-decoration:none;font-weight:600;margin-bottom:8px}
-.apps-panel .app-current{background:var(--primary-soft);color:var(--muted);cursor:default}
 .apps-panel p{color:var(--muted);font-size:13px;margin:10px 0 0}
+/* Pengalih aplikasi model GezyCBT (0.9.7): tombol grid 44px, panel
+   kisi 3 kolom, nama sekolah di atas, ubin ikon+label, penanda
+   "Di sini", tautan Portal GezyLogin di bawah. Panel tetap rata
+   kanan layar (bukan rata tombol) supaya tidak meluber di HP —
+   tombol Masuk/Keluar ada di kanan tombol grid. */
+#apps-btn{width:44px;height:44px;min-width:44px;min-height:44px;padding:0;border-color:var(--line-strong);border-radius:8px;color:var(--ink);background:transparent}
+#apps-btn:hover{background:var(--surface-elevated)}
+#apps-btn svg{width:23px;height:23px}
+.app-switcher-panel{position:absolute;top:64px;right:16px;z-index:15;width:min(320px,calc(100vw - 24px));padding:12px;border:1px solid var(--line);border-radius:14px;color:var(--ink);background:var(--surface);box-shadow:var(--shadow)}
+.app-switcher-school{margin:4px 4px 10px;overflow:hidden;font-size:.875rem;font-weight:700;text-overflow:ellipsis;white-space:nowrap}
+.app-switcher-loading{margin:8px 4px;color:var(--muted);font-size:.875rem}
+.app-switcher-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.app-switcher-tile{display:flex;flex-direction:column;align-items:center;gap:6px;min-height:76px;padding:12px 6px 10px;border-radius:10px;color:var(--ink);text-align:center;text-decoration:none}
+a.app-switcher-tile:hover{background:var(--primary-soft)}
+.app-switcher-current{background:var(--primary-soft)}
+.app-switcher-icon{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:10px;background:var(--surface-elevated);font-size:1.35rem;font-weight:700;line-height:1}
+.app-switcher-icon img{width:28px;height:28px;object-fit:contain}
+.app-switcher-name{max-width:100%;overflow:hidden;font-size:.8rem;font-weight:600;line-height:1.25;text-overflow:ellipsis;white-space:nowrap}
+.app-switcher-here{color:var(--primary);font-size:.72rem;font-weight:700}
+.app-switcher-portal{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;margin-top:10px;padding:10px 12px;border-top:1px solid var(--line);border-radius:0 0 10px 10px;color:var(--primary);font-weight:700;text-decoration:none}
+.app-switcher-portal:hover{background:var(--primary-soft)}
+.app-switcher-portal svg{width:1.15em;height:1.15em;flex:none}
+@media print{#apps-btn,.app-switcher-panel{display:none}}
 .bell-badge{position:absolute;top:-6px;right:-6px;min-width:19px;height:19px;border-radius:10px;background:var(--danger);color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center;padding:0 5px}
 [data-theme="dark"] .bell-badge{color:#3a0d0b}
 .notif-item{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;cursor:pointer;background:var(--surface);width:100%;text-align:left;color:var(--ink)}
@@ -121,9 +143,9 @@ main{padding:22px 16px 96px}
   <header class="topbar">
     <div class="crumb"><strong id="school-crumb">SMPN 1 Punggur</strong> · Gezy-Perpus</div>
     <div class="top-actions">
-      <button class="icon-btn" id="theme-btn" aria-label="Ganti tema terang/gelap">◐</button>
+      <button class="icon-btn" id="apps-btn" type="button" aria-label="Aplikasi" title="Aplikasi" aria-haspopup="true" aria-expanded="false" aria-controls="apps-panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></button>
+      <button class="icon-btn" id="theme-btn" type="button" aria-label="Ganti ke tema gelap" title="Tema gelap">🌙</button>
       <button class="icon-btn" id="bell-btn" aria-label="Notifikasi" aria-haspopup="true" aria-expanded="false" hidden>🔔<span class="bell-badge" id="bell-badge" hidden>0</span></button>
-      <button class="icon-btn" id="apps-btn" aria-label="Aplikasi" aria-haspopup="true" aria-expanded="false">▦</button>
       <a class="btn btn-primary" id="login-btn" href="/auth/sso/start">Masuk dengan GezyLogin</a>
       <button class="btn btn-secondary" id="logout-btn" hidden>Keluar</button>
     </div>
@@ -133,9 +155,8 @@ main{padding:22px 16px 96px}
     <div id="notif-list"><p>Memuat…</p></div>
     <p><button class="btn btn-secondary btn-small" id="notif-read-all">Tandai semua dibaca</button></p>
   </div>
-  <div class="apps-panel" id="apps-panel" hidden>
-    <h2>Aplikasi</h2>
-    <div id="apps-list"><p>Memuat…</p></div>
+  <div class="app-switcher-panel" id="apps-panel" role="menu" aria-label="Aplikasi Gezy" hidden>
+    <div id="apps-list"><p class="app-switcher-loading">Memuat aplikasi…</p></div>
   </div>
   <main>
     <p class="eyebrow" id="page-eyebrow">Beranda</p>
@@ -145,7 +166,7 @@ main{padding:22px 16px 96px}
   </main>
   <footer class="footer">
     <div id="footer-text">© 2026 GezyTech App · Dikembangkan oleh PakGun</div>
-    <div>Versi 0.9.6</div>
+    <div>Versi 0.9.7</div>
   </footer>
 </div>
 <nav class="bottom-nav" id="bottom-nav" aria-label="Navigasi bawah"></nav>
@@ -1832,30 +1853,50 @@ document.getElementById('notif-read-all').addEventListener('click', async () => 
   loadNotifBadge()
 })
 
-// --- Pengalih aplikasi -------------------------------------------------------
+// --- Pengalih aplikasi (model GezyCBT) ---------------------------------------
 const appsBtn = document.getElementById('apps-btn')
 const appsPanel = document.getElementById('apps-panel')
 let appsLoaded = false
+const PORTAL_HOME_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 L12 3 L21 11"/><path d="M5 10 V21 H19 V10"/><path d="M9 21 V15 H15 V21"/></svg>'
+// Ikon ubin persis GezyCBT: gambar URL pusat, glyph pendek (<=4), huruf awal nama.
+function appTileIcon(a) {
+  const icon = a.icon || ''
+  if (/^https?:\/\//i.test(icon)) return `<span class="app-switcher-icon" aria-hidden="true"><img src="${esc(icon)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`
+  const glyph = icon && [...icon].length <= 4 ? icon : ([...String(a.name).trim()][0] || '?').toUpperCase()
+  return `<span class="app-switcher-icon" aria-hidden="true">${esc(glyph)}</span>`
+}
+function renderAppsPanel(apps, portal, schoolName) {
+  const tiles = apps.map((a) => a.current
+    ? `<span class="app-switcher-tile app-switcher-current" aria-current="page" title="Sedang dibuka">${appTileIcon(a)}<span class="app-switcher-name">${esc(a.name)}</span><span class="app-switcher-here">Di sini</span></span>`
+    : `<a class="app-switcher-tile" href="${esc(a.href)}">${appTileIcon(a)}<span class="app-switcher-name">${esc(a.name)}</span></a>`).join('')
+  document.getElementById('apps-list').innerHTML =
+    `${schoolName ? `<p class="app-switcher-school">${esc(schoolName)}</p>` : ''}` +
+    `${apps.length ? `<div class="app-switcher-grid">${tiles}</div>` : ''}` +
+    `<a class="app-switcher-portal" href="${esc(portal)}">${PORTAL_HOME_ICON}<span>Portal GezyLogin</span></a>`
+}
 appsBtn.addEventListener('click', async () => {
   const open = appsPanel.hidden
   appsPanel.hidden = !open
   appsBtn.setAttribute('aria-expanded', String(open))
   if (!open || appsLoaded) return
-  const list = document.getElementById('apps-list')
+  const schoolName = schoolInfo?.name || document.getElementById('school-name').textContent
   if (!me) {
-    list.innerHTML = '<a href="https://sso.pakgun.web.id/portal">Portal GezyLogin</a><p>Masuk dulu untuk melihat aplikasi lain.</p>'
+    renderAppsPanel([], 'https://sso.pakgun.web.id/portal', schoolName)
     return
   }
   try {
     const d = await api('/api/v1/apps')
-    const items = d.apps.map((a) => a.current
-      ? `<span class="app-current">${esc(a.icon ? a.icon + ' ' : '')}${esc(a.name)}<span class="badge">Sekarang</span></span>`
-      : `<a href="${esc(a.href)}">${esc(a.icon ? a.icon + ' ' : '')}${esc(a.name)}${a.ssoReady ? '' : ' <span class="badge badge-muted">login lama</span>'}</a>`).join('')
-    list.innerHTML = `${items}<a href="${esc(d.portal)}">Portal GezyLogin</a>
-      ${d.source === 'fallback' ? '<p>Daftar aplikasi dari Directory belum tersedia; tautan Portal saja.</p>' : ''}`
+    renderAppsPanel(d.apps, d.portal, d.schoolName || schoolName)
     appsLoaded = true
   } catch {
-    list.innerHTML = '<a href="https://sso.pakgun.web.id/portal">Portal GezyLogin</a>'
+    renderAppsPanel([], 'https://sso.pakgun.web.id/portal', schoolName)
+  }
+})
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !appsPanel.hidden) {
+    appsPanel.hidden = true
+    appsBtn.setAttribute('aria-expanded', 'false')
+    appsBtn.focus()
   }
 })
 document.addEventListener('click', (e) => {
@@ -1870,12 +1911,19 @@ document.addEventListener('click', (e) => {
 })
 
 // --- Tema + sesi -------------------------------------------------------------
-const savedTheme = localStorage.getItem('gezyperpus_theme')
-if (savedTheme) document.documentElement.dataset.theme = savedTheme
-document.getElementById('theme-btn').addEventListener('click', () => {
+const themeBtn = document.getElementById('theme-btn')
+function syncThemeBtn() {
+  const dark = document.documentElement.dataset.theme === 'dark'
+  themeBtn.textContent = dark ? '☀️' : '🌙'
+  themeBtn.setAttribute('aria-label', dark ? 'Ganti ke tema terang' : 'Ganti ke tema gelap')
+  themeBtn.title = dark ? 'Tema terang' : 'Tema gelap'
+}
+syncThemeBtn()
+themeBtn.addEventListener('click', () => {
   const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'
   document.documentElement.dataset.theme = next
   localStorage.setItem('gezyperpus_theme', next)
+  syncThemeBtn()
 })
 document.getElementById('logout-btn').addEventListener('click', async () => {
   await fetch('/auth/logout', { method: 'POST' }).catch(() => {})

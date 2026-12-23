@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { randomBytes } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import {
 	AppsCache,
 	centralSubOf,
@@ -210,5 +211,47 @@ describe('pengalih aplikasi', () => {
 		const second = await fetchUserApps(config('rahasia'), '42', fetchFn, cache)
 		expect(second.source).toBe('directory')
 		expect(calls).toBe(2)
+	})
+})
+
+describe('pengalih aplikasi: panel model GezyCBT (0.9.7)', () => {
+	const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
+
+	test('tombol grid SVG 44px sebelum tema, aria lengkap', () => {
+		expect(html).toContain('id="apps-btn"')
+		expect(html).toContain('aria-controls="apps-panel"')
+		expect(html).toContain(
+			'<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/>',
+		)
+		expect(html).toMatch(/#apps-btn\{width:44px;height:44px/)
+		expect(html.indexOf('id="apps-btn"')).toBeLessThan(
+			html.indexOf('id="theme-btn"'),
+		)
+	})
+
+	test('panel kisi 3 kolom, nama sekolah, Di sini, Portal berikon rumah', () => {
+		expect(html).toContain('class="app-switcher-panel"')
+		expect(html).toContain('role="menu" aria-label="Aplikasi Gezy"')
+		expect(html).toMatch(
+			/\.app-switcher-grid\{display:grid;grid-template-columns:repeat\(3,1fr\);gap:6px\}/,
+		)
+		expect(html).toContain('app-switcher-school')
+		expect(html).toContain('Memuat aplikasi…')
+		expect(html).toContain(
+			'app-switcher-tile app-switcher-current" aria-current="page" title="Sedang dibuka"',
+		)
+		expect(html).toContain('<span class="app-switcher-here">Di sini</span>')
+		expect(html).toContain('class="app-switcher-portal"')
+		expect(html).toContain('<span>Portal GezyLogin</span>')
+		// Bentuk lama daftar vertikal + badge Sekarang/login lama hilang.
+		expect(html).not.toContain('app-current')
+		expect(html).not.toContain('>Sekarang<')
+		expect(html).not.toContain('login lama')
+		expect(html).toContain('Versi 0.9.7')
+		// Tombol tema ikon tunggal 🌙/☀️ (bukan kata/dropdown/glyph ◐).
+		expect(html).toContain('id="theme-btn"')
+		expect(html).toContain("dark ? '☀️' : '🌙'")
+		expect(html).toContain('Ganti ke tema gelap')
+		expect(html).not.toContain('◐')
 	})
 })

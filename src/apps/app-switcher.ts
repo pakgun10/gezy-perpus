@@ -11,7 +11,7 @@
  * item `{ client_id, name, icon, sort_order, href, sso_ready }`.
  * Item tanpa nama/href http(s) sah dibuang. Aplikasi ini sendiri
  * (client_id perpus) ditandai `current` — UI menampilkannya
- * "Sekarang" dan tidak bisa diklik.
+ * "Di sini" dan tidak bisa diklik.
  *
  * Gagal apa pun (pusat mati, secret kosong, tanpa sub pusat) bukan
  * galat pengguna: daftar kosong + tautan Portal saja. Hasil sukses
@@ -33,7 +33,7 @@ export interface SwitcherApp {
 	readonly sortOrder: number
 	readonly href: string
 	readonly ssoReady: boolean
-	/** True untuk Gezy-Perpus sendiri: ditandai "Sekarang", tidak diklik. */
+	/** True untuk Gezy-Perpus sendiri: ditandai "Di sini", tidak diklik. */
 	readonly current: boolean
 }
 
