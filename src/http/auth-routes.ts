@@ -38,6 +38,13 @@ import {
 } from '../auth/sessions.js'
 import type { GezyLoginConfig } from '../config.js'
 import type { DbPool } from '../db/pool.js'
+import { DirectoryClient, directoryConfigured } from '../directory/client.js'
+import {
+	getPhotoBytes,
+	getPhotoMeta,
+	photoUrlFor,
+	refreshPhotoFromPicture,
+} from '../users/photo.js'
 import { UnauthorizedError } from './errors.js'
 
 const LOGIN_STATE_TTL_MS = 10 * 60 * 1000
@@ -240,6 +247,8 @@ export function createAuthApp(
 
 				let tokens: GezyLoginTokens
 				let claims: GezyLoginClaims
+				let idTokenPicture: string | null | undefined
+				let idTokenPictureUpdatedAt: string | null = null
 				try {
 					tokens = await client.exchangeCode(code, loginState.code_verifier)
 					const payload = decodeJwtPayload(tokens.idToken)
@@ -247,6 +256,16 @@ export function createAuthApp(
 						throw new GezyLoginError('unreadable id_token')
 					}
 					verifyIdTokenClaims(payload, config, loginState.nonce)
+					idTokenPicture =
+						typeof payload.picture === 'string'
+							? payload.picture
+							: payload.picture === null
+								? null
+								: undefined
+					idTokenPictureUpdatedAt =
+						typeof payload.picture_updated_at === 'string'
+							? payload.picture_updated_at
+							: null
 					claims = await client.fetchUserinfo(tokens.accessToken)
 					if (typeof payload.sub === 'string' && payload.sub !== claims.sub) {
 						throw new GezyLoginError('id_token and userinfo disagree')
@@ -266,6 +285,27 @@ export function createAuthApp(
 						return loginErrorPage(humanLoginError(error), 401, options.version)
 					}
 					throw error
+				}
+				// Foto profil pusat (0.10.0, kontrak §7i): salin berkas
+				// picture server-ke-server token client_credentials,
+				// atau hapus salinan asal pusat bila picture null.
+				// Best-effort — gagal foto tidak menggagalkan login.
+				const pictureClaim =
+					claims.picture !== undefined ? claims.picture : idTokenPicture
+				if (pictureClaim !== undefined) {
+					const directory = new DirectoryClient(config, (url, init) =>
+						client.fetchForPhoto(url, init),
+					)
+					await refreshPhotoFromPicture(pool, {
+						userId: user.id,
+						picture: pictureClaim,
+						pictureUpdatedAt:
+							claims.pictureUpdatedAt ?? idTokenPictureUpdatedAt,
+						bases: [config.directoryBaseUrl, config.issuer],
+						getToken: async () =>
+							directoryConfigured(config) ? directory.requestToken() : null,
+						fetchFn: (url, init) => client.fetchForPhoto(url, init),
+					}).catch(() => 'gagal' as const)
 				}
 				const session = await sessions.createSession(user.id, tokens)
 				// Nama sekolah pusat disegarkan sesudah login; gagal
@@ -335,7 +375,38 @@ export function createAuthApp(
 					mustChangePassword: Number(user.must_change_password) === 1,
 					hasLocalPassword: Number(user.has_local_password) === 1,
 					integrated: config.integrated,
+					photoUrl: photoUrlFor(await getPhotoMeta(pool, user.id)),
 				}
+			})
+			.get('/me/photo', async ({ request }) => {
+				// Salinan lokal foto profil (0.10.0): hanya pemilik
+				// sesi. Belum berfoto -> 404, header menampilkan
+				// inisial. picture pusat tidak pernah jadi <img src>.
+				const resolved = await sessions.resolveSession(request)
+				if (resolved === null) {
+					throw new UnauthorizedError('Not signed in')
+				}
+				const photo = await getPhotoBytes(pool, resolved.userId)
+				if (photo === null) {
+					return new Response(
+						JSON.stringify({ error: 'Belum ada foto profil.' }),
+						{ status: 404, headers: { 'content-type': 'application/json' } },
+					)
+				}
+				const etag = `"foto-${photo.updatedAt.getTime()}"`
+				if (request.headers.get('if-none-match') === etag) {
+					return new Response(null, {
+						status: 304,
+						headers: { etag, 'cache-control': 'private, max-age=300' },
+					})
+				}
+				return new Response(new Uint8Array(photo.bytes), {
+					headers: {
+						'content-type': photo.mime,
+						'cache-control': 'private, max-age=300',
+						etag,
+					},
+				})
 			}),
 	)
 }

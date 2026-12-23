@@ -36,6 +36,15 @@ export interface GezyLoginClaims {
 	readonly username?: string
 	readonly roles: readonly string[]
 	readonly school?: string
+	/**
+	 * Klaim foto profil (0.10.0, kontrak GezyLogin 1.51.0 §7i):
+	 * URL absolut berkas foto Directory atau null bila belum
+	 * berfoto. undefined = klaim tidak dikirim (GezyLogin lama).
+	 * Bukan URL publik <img> — lihat src/users/photo.ts.
+	 */
+	readonly picture?: string | null
+	/** ISO waktu foto terakhir diganti/dihapus; null bila belum pernah. */
+	readonly pictureUpdatedAt?: string | null
 }
 
 export interface GezyLoginTokens {
@@ -227,7 +236,8 @@ function parseClaims(value: unknown): GezyLoginClaims {
 	if (body === null) {
 		throw new GezyLoginError('userinfo response is not a JSON object')
 	}
-	const { sub, name, roles, username, school } = body
+	const { sub, name, roles, username, school, picture } = body
+	const pictureUpdatedAt = body.picture_updated_at
 	if (typeof sub !== 'string' || sub === '') {
 		throw new GezyLoginError('userinfo response has no sub claim')
 	}
@@ -243,6 +253,14 @@ function parseClaims(value: unknown): GezyLoginClaims {
 		username: typeof username === 'string' ? username : undefined,
 		roles: roles as string[],
 		school: typeof school === 'string' ? school : undefined,
+		picture:
+			typeof picture === 'string'
+				? picture
+				: picture === null
+					? null
+					: undefined,
+		pictureUpdatedAt:
+			typeof pictureUpdatedAt === 'string' ? pictureUpdatedAt : null,
 	}
 }
 
@@ -369,6 +387,16 @@ export class GezyLoginClient {
 			)
 		}
 		return parseClaims(await response.json().catch(() => null))
+	}
+
+	/**
+	 * Fetch mentah untuk penyalinan foto profil (0.10.0): memakai
+	 * fetchFn yang sama dengan login supaya tes bisa menyuntikkan
+	 * mock. Pemanggil wajib memeriksa origin URL picture dulu
+	 * (src/users/photo.ts) sebelum mengirim token apa pun.
+	 */
+	fetchForPhoto(url: string, init?: RequestInit): Promise<Response> {
+		return this.fetchFn(url, init)
 	}
 
 	/** Cabut token saat logout. Best-effort: tidak pernah melempar. */

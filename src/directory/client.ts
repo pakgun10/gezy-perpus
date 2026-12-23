@@ -28,6 +28,7 @@
  */
 
 import type { GezyLoginConfig } from '../config.js'
+import { type FetchPhotoResult, fetchPhotoBytes } from '../users/photo.js'
 
 export type FetchFn = (url: string, init?: RequestInit) => Promise<Response>
 
@@ -81,6 +82,15 @@ export interface DirectoryPersonRef {
 	readonly name: string
 	readonly username: string
 	readonly phone?: string | null
+	/**
+	 * Penanda foto pusat (0.10.0, kontrak GezyLogin 1.51.0 §7i).
+	 * undefined = field tidak dikirim pusat (GezyLogin lama) —
+	 * salinan lokal tidak diubah. picture null = belum berfoto.
+	 */
+	readonly hasPhoto?: boolean
+	readonly photoUpdatedAt?: string | null
+	readonly picture?: string | null
+	readonly pictureUpdatedAt?: string | null
 }
 
 export interface DirectoryTeacher extends DirectoryPersonRef {
@@ -112,6 +122,11 @@ export interface DirectoryProfile {
 	readonly phone?: string | null
 	readonly identities: readonly { type: string; value: string }[]
 	readonly parents: readonly DirectoryPersonRef[]
+	/** Penanda foto pusat (0.10.0 §7i); undefined = tidak dikirim. */
+	readonly hasPhoto?: boolean
+	readonly photoUpdatedAt?: string | null
+	readonly picture?: string | null
+	readonly pictureUpdatedAt?: string | null
 }
 
 // ---------------------------------------------------------------------------
@@ -162,7 +177,42 @@ function parsePersonRef(value: unknown): DirectoryPersonRef | null {
 	const name = str(value.name)
 	const username = str(value.username)
 	if (sub === null || name === null || username === null) return null
-	return { sub, name, username, ...phoneField(value) }
+	return { sub, name, username, ...phoneField(value), ...photoFields(value) }
+}
+
+/** Field foto hanya disertakan bila memang ada di respons pusat. */
+function photoFields(record: Record<string, unknown>): {
+	hasPhoto?: boolean
+	photoUpdatedAt?: string | null
+	picture?: string | null
+	pictureUpdatedAt?: string | null
+} {
+	if (
+		!Object.hasOwn(record, 'has_photo') &&
+		!Object.hasOwn(record, 'picture')
+	) {
+		return {}
+	}
+	const picture =
+		typeof record.picture === 'string'
+			? record.picture
+			: record.picture === null
+				? null
+				: undefined
+	return {
+		hasPhoto: Object.hasOwn(record, 'has_photo')
+			? record.has_photo === true || record.has_photo === 1
+			: picture != null,
+		photoUpdatedAt:
+			typeof record.photo_updated_at === 'string'
+				? record.photo_updated_at
+				: null,
+		...(picture !== undefined ? { picture } : {}),
+		pictureUpdatedAt:
+			typeof record.picture_updated_at === 'string'
+				? record.picture_updated_at
+				: null,
+	}
 }
 
 export function parsePeriod(value: unknown): DirectoryPeriod | null {
@@ -420,6 +470,18 @@ export class DirectoryClient {
 			`/api/directory/classes/${classId}/students`,
 		)
 		return parseClassStudents(isRecord(body) ? body.students : null)
+	}
+
+	/**
+	 * Berkas foto pengguna (kontrak §7i): server-ke-server token
+	 * client_credentials directory:read. 404 = belum berfoto.
+	 */
+	async fetchUserPhoto(token: string, sub: string): Promise<FetchPhotoResult> {
+		return fetchPhotoBytes(
+			this.fetchFn,
+			`${this.config.directoryBaseUrl}/api/directory/users/${encodeURIComponent(sub)}/photo`,
+			token,
+		)
 	}
 
 	async fetchProfile(

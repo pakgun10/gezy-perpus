@@ -52,6 +52,12 @@ import { cancelReservationsOfDeactivatedMembers } from '../circulation/service.j
 import type { GezyLoginConfig } from '../config.js'
 import type { DbPool } from '../db/pool.js'
 import {
+	decideCentralPhoto,
+	deleteCentralPhotoCopy,
+	getPhotoMetas,
+	storeCentralPhoto,
+} from '../users/photo.js'
+import {
 	type DirectoryClass,
 	DirectoryClient,
 	type DirectoryEnrollment,
@@ -1113,8 +1119,22 @@ async function fetchProfiles(
 	const hasil = new Map<string, DirectoryProfile>()
 	const rows = await mapPool(subs, 10, async (sub) => {
 		try {
-			const profile = await client.fetchProfile(token, sub)
-			if (profile === null) throw new Error('profil kosong')
+			const fetched = await client.fetchProfile(token, sub)
+			if (fetched === null) throw new Error('profil kosong')
+			// Profil /users/:sub GezyLogin lama belum memuat penanda
+			// foto; penanda daftar dipakai (kontrak 1.51.0 memuatnya
+			// di semua baris, jadi ini hanya jembatan).
+			const fb = fallback.get(sub)
+			const profile: DirectoryProfile =
+				fetched.hasPhoto === undefined && fb?.hasPhoto !== undefined
+					? {
+							...fetched,
+							hasPhoto: fb.hasPhoto,
+							photoUpdatedAt: fb.photoUpdatedAt ?? null,
+							picture: fb.picture ?? null,
+							pictureUpdatedAt: fb.pictureUpdatedAt ?? null,
+						}
+					: fetched
 			return { sub, profile }
 		} catch (e) {
 			errors.push({
@@ -1139,6 +1159,10 @@ function fallbackProfile(
 	extra: {
 		phone?: string | null
 		identities?: { type: string; value: string }[]
+		hasPhoto?: boolean
+		photoUpdatedAt?: string | null
+		picture?: string | null
+		pictureUpdatedAt?: string | null
 	} = {},
 ): DirectoryProfile {
 	return {
@@ -1151,6 +1175,35 @@ function fallbackProfile(
 		identities: extra.identities ?? [],
 		parents: [],
 		...('phone' in extra ? { phone: extra.phone ?? null } : {}),
+		...('hasPhoto' in extra
+			? {
+					hasPhoto: extra.hasPhoto,
+					photoUpdatedAt: extra.photoUpdatedAt ?? null,
+					picture: extra.picture ?? null,
+					pictureUpdatedAt: extra.pictureUpdatedAt ?? null,
+				}
+			: {}),
+	}
+}
+
+/** Penanda foto dari baris daftar, untuk fallbackProfile. */
+function photoExtra(ref: {
+	hasPhoto?: boolean
+	photoUpdatedAt?: string | null
+	picture?: string | null
+	pictureUpdatedAt?: string | null
+}): {
+	hasPhoto?: boolean
+	photoUpdatedAt?: string | null
+	picture?: string | null
+	pictureUpdatedAt?: string | null
+} {
+	if (ref.hasPhoto === undefined) return {}
+	return {
+		hasPhoto: ref.hasPhoto,
+		photoUpdatedAt: ref.photoUpdatedAt ?? null,
+		picture: ref.picture ?? null,
+		pictureUpdatedAt: ref.pictureUpdatedAt ?? null,
 	}
 }
 
@@ -1181,6 +1234,7 @@ export async function fetchCentralData(
 				fallbackProfile(t.sub, t.name, t.username, 'guru', {
 					identities: t.nip ? [{ type: 'NIP', value: t.nip }] : [],
 					...('phone' in t ? { phone: t.phone ?? null } : {}),
+					...photoExtra(t),
 				}),
 			)
 		}
@@ -1191,6 +1245,7 @@ export async function fetchCentralData(
 				c.wali.sub,
 				fallbackProfile(c.wali.sub, c.wali.name, c.wali.username, 'guru', {
 					...('phone' in c.wali ? { phone: c.wali.phone ?? null } : {}),
+					...photoExtra(c.wali),
 				}),
 			)
 		}
@@ -1267,6 +1322,7 @@ export async function fetchCentralData(
 					fallbackProfile(s.sub, s.name, s.username, 'murid', {
 						identities: s.nis ? [{ type: 'NIS', value: s.nis }] : [],
 						...('phone' in s ? { phone: s.phone ?? null } : {}),
+						...photoExtra(s),
 					}),
 				)
 			}
@@ -1653,6 +1709,112 @@ export async function listSyncRuns(
 	}))
 }
 
+/**
+ * Fase foto profil (0.10.0, kontrak GezyLogin 1.51.0 §7i):
+ * salinan lokal foto pusat untuk guru/murid yang tersinkron.
+ * Perbarui hanya bila picture_updated_at berubah; picture null /
+ * has_photo=false menghapus salinan asal pusat, foto lokal lama
+ * dipertahankan. Simulasi hanya menghitung. Kegagalan unduh jadi
+ * Baris Gagal entitas foto — foto lama tetap tampil.
+ */
+async function syncCentralPhotos(
+	pool: DbPool,
+	client: DirectoryClient,
+	token: string,
+	central: CentralData,
+	write: boolean,
+	errors: SyncErrorEntry[],
+	catatan: string[],
+): Promise<void> {
+	const candidates = [
+		...central.staffProfiles.values(),
+		...central.studentProfiles.values(),
+	].filter((p) => p.hasPhoto !== undefined && p.status !== 'nonaktif')
+	if (candidates.length === 0) return
+	// Resolusi pengguna lokal sesudah apply berdasarkan sub pusat,
+	// supaya foto tidak menempel ke baris konflik username.
+	const [rows] = await pool.query<
+		(RowDataPacket & { id: number; idp_subject: string })[]
+	>(
+		`SELECT id, idp_subject FROM users
+		 WHERE status = 'active' AND idp_subject IN (${candidates.map(() => '?').join(',')})`,
+		candidates.map((c) => c.sub),
+	)
+	const localBySub = new Map(rows.map((r) => [String(r.idp_subject), r.id]))
+	const metas = await getPhotoMetas(pool, [...localBySub.values()])
+	let diperbarui = 0
+	let sudahSama = 0
+	let dihapus = 0
+	let dipertahankan = 0
+	const unduh: { profile: DirectoryProfile; localId: number }[] = []
+	for (const profile of candidates) {
+		const localId = localBySub.get(profile.sub) ?? 0
+		const local = localId > 0 ? (metas.get(localId) ?? null) : null
+		const keputusan = decideCentralPhoto({
+			hasPhoto: profile.hasPhoto,
+			centralUpdatedAt:
+				profile.pictureUpdatedAt ?? profile.photoUpdatedAt ?? null,
+			local,
+		})
+		if (keputusan === 'sudah-sama') sudahSama += 1
+		else if (keputusan === 'pertahankan') dipertahankan += 1
+		else if (keputusan === 'hapus-salinan-pusat') {
+			dihapus += 1
+			if (write && localId > 0) await deleteCentralPhotoCopy(pool, localId)
+		} else if (write && localId <= 0) {
+			errors.push({
+				entitas: 'foto',
+				kunci: profile.username,
+				pesan: `Foto profil ${profile.name} belum bisa disalin karena pengguna lokalnya belum tersinkron. Jalankan sinkronisasi lagi.`,
+			})
+		} else {
+			// Simulasi: pengguna baru yang belum terinsert tetap
+			// dihitung akan diunduh.
+			unduh.push({ profile, localId })
+		}
+	}
+	if (write && unduh.length > 0) {
+		const hasil = await mapPool(unduh, 8, async ({ profile, localId }) => {
+			const ambil = await client.fetchUserPhoto(token, profile.sub)
+			if (ambil.status === 'tidak-ada') {
+				// 404 = belum berfoto (kontrak §7i).
+				await deleteCentralPhotoCopy(pool, localId)
+				return { profile, ok: true, dihapus404: true }
+			}
+			if (ambil.status !== 'ok')
+				return { profile, ok: false, dihapus404: false }
+			try {
+				await storeCentralPhoto(pool, localId, ambil.bytes, {
+					centralUpdatedAt:
+						profile.pictureUpdatedAt ?? profile.photoUpdatedAt ?? null,
+					pictureRef: profile.picture ?? null,
+				})
+				return { profile, ok: true, dihapus404: false }
+			} catch {
+				return { profile, ok: false, dihapus404: false }
+			}
+		})
+		for (const h of hasil) {
+			if (h.dihapus404) dihapus += 1
+			else if (h.ok) diperbarui += 1
+			else {
+				errors.push({
+					entitas: 'foto',
+					kunci: h.profile.username,
+					pesan: `Foto profil ${h.profile.name} tidak bisa disalin dari GezyLogin pada putaran ini; foto/inisial lama tetap tampil. Jalankan sinkronisasi lagi.`,
+				})
+			}
+		}
+	} else {
+		diperbarui = unduh.length
+	}
+	catatan.push(
+		write
+			? `Foto profil pusat: ${diperbarui} salinan diperbarui, ${sudahSama} sudah sama, ${dihapus} salinan pusat dihapus, ${dipertahankan} foto lokal dipertahankan (belum ada foto di pusat).`
+			: `Foto profil pusat (simulasi): ${diperbarui} salinan akan diperbarui, ${sudahSama} sudah sama, ${dihapus} salinan pusat akan dihapus, ${dipertahankan} foto lokal dipertahankan (belum ada foto di pusat).`,
+	)
+}
+
 let backgroundPromise: Promise<SyncReport> | null = null
 
 /** Untuk tes: tunggu sync latar belakang selesai. */
@@ -1798,6 +1960,15 @@ async function executeSync(
 				`Simulasi: ${plan.actions.length} perubahan direncanakan, tidak ada data master yang ditulis.`,
 			)
 		}
+		await syncCentralPhotos(
+			pool,
+			client,
+			token,
+			central,
+			write,
+			errors,
+			catatan,
+		)
 		return finish('selesai')
 	} catch (e) {
 		errors.push({

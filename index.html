@@ -55,8 +55,42 @@ a.app-switcher-tile:hover{background:var(--primary-soft)}
 .app-switcher-portal:hover{background:var(--primary-soft)}
 .app-switcher-portal svg{width:1.15em;height:1.15em;flex:none}
 @media print{#apps-btn,.app-switcher-panel{display:none}}
+/* Bulatan foto akun header kanan + menu akun (0.10.0): foto pusat
+   salinan lokal menggantikan inisial; belum berfoto tampil inisial. */
+.account-wrap{position:relative;display:inline-flex}
+.account-btn{width:44px;height:44px;min-width:44px;border-radius:50%;border:2px solid var(--line-strong);background:var(--primary-deep);color:#fff;font-weight:800;font-size:15px;display:grid;place-items:center;overflow:hidden;padding:0;position:relative}
+.account-btn img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.account-panel{position:absolute;top:54px;right:0;width:min(300px,calc(100vw - 24px));background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);z-index:16;padding:14px;text-align:left}
+.account-head{display:flex;gap:12px;align-items:center;padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:10px}
+.account-avatar{width:52px;height:52px;flex:none;border-radius:50%;background:var(--primary-deep);color:#fff;font-weight:800;font-size:19px;display:grid;place-items:center;overflow:hidden;position:relative}
+.account-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.account-head strong{display:block;line-height:1.3}
+.account-head small{color:var(--muted)}
+.account-item{display:block;width:100%;text-align:left;border:0;background:transparent;color:var(--ink);font-weight:600;padding:10px;border-radius:10px}
+.account-item:hover{background:var(--primary-soft)}
+.account-note{color:var(--muted);font-size:13px;margin:8px 4px 0;line-height:1.5}
+.profile{display:flex;align-items:center;gap:10px}
+.profile-avatar{width:36px;height:36px;flex:none;border-radius:50%;background:var(--primary-deep);color:#fff;font-weight:800;font-size:13px;display:grid;place-items:center;overflow:hidden;position:relative}
+.profile-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .bell-badge{position:absolute;top:-6px;right:-6px;min-width:19px;height:19px;border-radius:10px;background:var(--danger);color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center;padding:0 5px}
-[data-theme="dark"] .bell-badge{color:#3a0d0b}
+[data-theme="dark"] /* Bulatan foto akun header kanan + menu akun (0.10.0): foto pusat
+   salinan lokal menggantikan inisial; belum berfoto tampil inisial. */
+.account-wrap{position:relative;display:inline-flex}
+.account-btn{width:44px;height:44px;min-width:44px;border-radius:50%;border:2px solid var(--line-strong);background:var(--primary-deep);color:#fff;font-weight:800;font-size:15px;display:grid;place-items:center;overflow:hidden;padding:0;position:relative}
+.account-btn img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.account-panel{position:absolute;top:54px;right:0;width:min(300px,calc(100vw - 24px));background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);z-index:16;padding:14px;text-align:left}
+.account-head{display:flex;gap:12px;align-items:center;padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:10px}
+.account-avatar{width:52px;height:52px;flex:none;border-radius:50%;background:var(--primary-deep);color:#fff;font-weight:800;font-size:19px;display:grid;place-items:center;overflow:hidden;position:relative}
+.account-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.account-head strong{display:block;line-height:1.3}
+.account-head small{color:var(--muted)}
+.account-item{display:block;width:100%;text-align:left;border:0;background:transparent;color:var(--ink);font-weight:600;padding:10px;border-radius:10px}
+.account-item:hover{background:var(--primary-soft)}
+.account-note{color:var(--muted);font-size:13px;margin:8px 4px 0;line-height:1.5}
+.profile{display:flex;align-items:center;gap:10px}
+.profile-avatar{width:36px;height:36px;flex:none;border-radius:50%;background:var(--primary-deep);color:#fff;font-weight:800;font-size:13px;display:grid;place-items:center;overflow:hidden;position:relative}
+.profile-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.bell-badge{color:#3a0d0b}
 .notif-item{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;cursor:pointer;background:var(--surface);width:100%;text-align:left;color:var(--ink)}
 .notif-item.unread{border-color:var(--primary);background:var(--primary-soft)}
 .notif-item strong{display:block;font-size:14px}
@@ -148,6 +182,10 @@ main{padding:22px 16px 96px}
       <button class="icon-btn" id="bell-btn" aria-label="Notifikasi" aria-haspopup="true" aria-expanded="false" hidden>🔔<span class="bell-badge" id="bell-badge" hidden>0</span></button>
       <a class="btn btn-primary" id="login-btn" href="/auth/sso/start">Masuk dengan GezyLogin</a>
       <button class="btn btn-secondary" id="logout-btn" hidden>Keluar</button>
+      <span class="account-wrap">
+        <button class="account-btn" id="account-btn" type="button" aria-label="Menu akun" title="Menu akun" aria-haspopup="true" aria-expanded="false" aria-controls="account-panel" hidden></button>
+        <div class="account-panel" id="account-panel" role="menu" aria-label="Menu akun" hidden></div>
+      </span>
     </div>
   </header>
   <div class="apps-panel" id="notif-panel" hidden>
@@ -166,7 +204,7 @@ main{padding:22px 16px 96px}
   </main>
   <footer class="footer">
     <div id="footer-text">© 2026 GezyTech App · Dikembangkan oleh PakGun</div>
-    <div>Versi 0.9.7</div>
+    <div>Versi 0.10.0</div>
   </footer>
 </div>
 <nav class="bottom-nav" id="bottom-nav" aria-label="Navigasi bawah"></nav>
@@ -1842,6 +1880,7 @@ async function loadNotifList() {
   }
 }
 bellBtn.addEventListener('click', () => {
+  closeAccountPanel(false)
   const open = notifPanel.hidden
   notifPanel.hidden = !open
   bellBtn.setAttribute('aria-expanded', String(open))
@@ -1875,6 +1914,7 @@ function renderAppsPanel(apps, portal, schoolName) {
     `<a class="app-switcher-portal" href="${esc(portal)}">${PORTAL_HOME_ICON}<span>Portal GezyLogin</span></a>`
 }
 appsBtn.addEventListener('click', async () => {
+  closeAccountPanel(false)
   const open = appsPanel.hidden
   appsPanel.hidden = !open
   appsBtn.setAttribute('aria-expanded', String(open))
@@ -1907,6 +1947,67 @@ document.addEventListener('click', (e) => {
   if (!appsPanel.hidden && !appsPanel.contains(e.target) && e.target !== appsBtn) {
     appsPanel.hidden = true
     appsBtn.setAttribute('aria-expanded', 'false')
+  }
+})
+
+// --- Menu akun berfoto (0.10.0) ----------------------------------------------
+// Bulatan paling kanan header: foto profil pusat (salinan lokal
+// /auth/me/photo) menggantikan inisial; belum berfoto tampil
+// inisial. Klik membuka menu akun; tombol Keluar lama dipertahankan.
+const accountBtn = document.getElementById('account-btn')
+const accountPanel = document.getElementById('account-panel')
+const ROLE_LABEL = { admin: 'Admin', petugas: 'Petugas', guru: 'Guru', murid: 'Murid' }
+function initialsOf(name) {
+  const words = String(name || '').trim().split(/\s+/).filter(Boolean)
+  if (!words.length) return '?'
+  return words.slice(0, 2).map((w) => [...w][0].toUpperCase()).join('')
+}
+function avatarInnerHtml(photoUrl, name) {
+  const img = photoUrl ? `<img src="${esc(photoUrl)}" alt="" onerror="this.remove()">` : ''
+  return `${esc(initialsOf(name))}${img}`
+}
+function closeAccountPanel(refocus) {
+  if (accountPanel.hidden) return
+  accountPanel.hidden = true
+  accountBtn.setAttribute('aria-expanded', 'false')
+  if (refocus) accountBtn.focus()
+}
+function renderAccountPanel() {
+  if (!me) return
+  const role = ROLE_LABEL[me.role] || me.role
+  const note = me.integrated
+    ? '<p class="account-note">Foto profil diatur di GezyLogin (Akun Saya). Salinan lokalnya tampil di sini.</p>'
+    : '<p class="account-note">Mode mandiri: akun dikelola lokal di Gezy-Perpus.</p>'
+  accountPanel.innerHTML = `
+    <div class="account-head">
+      <span class="account-avatar">${avatarInnerHtml(me.photoUrl, me.fullName)}</span>
+      <span><strong>${esc(me.fullName)}</strong><small>${esc(role)}${me.username ? ' · ' + esc(me.username) : ''}</small></span>
+    </div>
+    <button class="account-item" id="account-logout" type="button">Keluar</button>
+    ${note}`
+  document.getElementById('account-logout').addEventListener('click', async () => {
+    await fetch('/auth/logout', { method: 'POST' }).catch(() => {})
+    location.reload()
+  })
+}
+accountBtn.addEventListener('click', () => {
+  const open = accountPanel.hidden
+  if (open) {
+    notifPanel.hidden = true
+    bellBtn.setAttribute('aria-expanded', 'false')
+    appsPanel.hidden = true
+    appsBtn.setAttribute('aria-expanded', 'false')
+    renderAccountPanel()
+  }
+  accountPanel.hidden = !open
+  accountBtn.setAttribute('aria-expanded', String(open))
+})
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeAccountPanel(true)
+})
+document.addEventListener('click', (e) => {
+  if (!accountPanel.hidden && !accountPanel.contains(e.target) && !accountBtn.contains(e.target)) {
+    closeAccountPanel(false)
   }
 })
 
@@ -1952,7 +2053,10 @@ async function init() {
     const res = await fetch('/auth/me')
     if (!res.ok) return
     me = await res.json()
-    document.getElementById('profile').textContent = `${me.fullName} · ${me.role}`
+    document.getElementById('profile').innerHTML =
+      `<span class="profile-avatar">${avatarInnerHtml(me.photoUrl, me.fullName)}</span><span>${esc(me.fullName)} · ${esc(ROLE_LABEL[me.role] || me.role)}</span>`
+    accountBtn.innerHTML = avatarInnerHtml(me.photoUrl, me.fullName)
+    accountBtn.hidden = false
     document.getElementById('login-btn').hidden = true
     document.getElementById('logout-btn').hidden = false
     bellBtn.hidden = false

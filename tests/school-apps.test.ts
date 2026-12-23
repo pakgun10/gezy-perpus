@@ -247,7 +247,7 @@ describe('pengalih aplikasi: panel model GezyCBT (0.9.7)', () => {
 		expect(html).not.toContain('app-current')
 		expect(html).not.toContain('>Sekarang<')
 		expect(html).not.toContain('login lama')
-		expect(html).toContain('Versi 0.9.7')
+		expect(html).toContain('Versi 0.10.0')
 		// Tombol tema ikon tunggal 🌙/☀️ (bukan kata/dropdown/glyph ◐).
 		expect(html).toContain('id="theme-btn"')
 		expect(html).toContain("dark ? '☀️' : '🌙'")
